@@ -237,6 +237,7 @@ describe("App shell & worker bootstrap", () => {
 					evaluatedSentences: 4,
 					benefitPercent: 75,
 					statDisplay: "75% benefit",
+					matches: [],
 				},
 			});
 		});
@@ -299,11 +300,11 @@ describe("App shell & worker bootstrap", () => {
 		render(<App />);
 
 		expect(
-			screen.getByRole("heading", { level: 1, name: "analyze-text" }),
+			screen.getByRole("heading", { level: 1, name: "cintexx" }),
 		).toBeInTheDocument();
 		expect(
-			screen.getByText(/Real-time copywriting and tone diagnostics/i),
-		).toBeInTheDocument();
+			screen.queryByText(/Real-time copywriting and tone diagnostics/i),
+		).not.toBeInTheDocument();
 
 		// Left editor section
 		expect(screen.getByTestId("reading-time-slot")).toBeInTheDocument();
@@ -401,7 +402,7 @@ describe("App shell & worker bootstrap", () => {
 
 		// Header, editor controls, metric cards, tone panel, and footer switch to Turkish
 		expect(
-			screen.getByText(/Gerçek zamanlı metin yazarlığı ve ton analizi/i),
+			screen.getByRole("button", { name: "Koyu temaya geç" }),
 		).toBeInTheDocument();
 		expect(screen.getByTestId("reading-time-slot")).toHaveTextContent(
 			"Okuma Süresi",
@@ -422,7 +423,7 @@ describe("App shell & worker bootstrap", () => {
 			"Hedef: Samimi",
 		);
 		expect(screen.getByRole("contentinfo")).toHaveTextContent(
-			/Sorumluluk Reddi:/i,
+			/yalnızca siz sorumlusunuz/i,
 		);
 
 		// Switching back to EN restores English UI and persists "en"

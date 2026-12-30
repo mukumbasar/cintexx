@@ -309,6 +309,10 @@ const EN_TRANSLATIONS: UiTranslations = {
 			"opening-hook-flat":
 				"Flat opening — consider leading with a clearer pain or promise",
 			"opening-hook-pending": "Opening window evaluated for hook strength",
+			"benefit-vs-spec-benefit":
+				"Customer benefit claim (outcome or value focus)",
+			"benefit-vs-spec-spec":
+				"Technical spec claim (feature or specification focus)",
 		},
 	},
 };
@@ -373,7 +377,7 @@ const TR_TRANSLATIONS: UiTranslations = {
 		metricLabels: {
 			"ego-ratio": "Ego Oranı",
 			authority: "Otorite",
-			"passive-voice": "Edilgen Çatı",
+			"passive-voice": "Edilgen Ses",
 			"sensory-concrete": "Somutluk",
 			readability: "Okunabilirlik",
 			spam: "Spam",
@@ -389,7 +393,7 @@ const TR_TRANSLATIONS: UiTranslations = {
 	footer: {
 		disclaimerLabel: "Sorumluluk Reddi:",
 		disclaimerBody:
-			"Skorlar ve sınıflandırmalar otomatik sezgisel ve yapay zeka tahminleridir, garanti değildir. Yayınladığınız veya gönderdiğiniz metinlerden yalnızca siz sorumlusunuz. Taslaklar tarayıcınızda yerel olarak saklanır.",
+			"Skorlar ve sınıflandırmalar höristik ve yapay zeka tahminleridir, garanti değildir. Yayınladığınız veya gönderdiğiniz metinlerden yalnızca siz sorumlusunuz. Taslaklar tarayıcınızda yerel olarak saklanır.",
 	},
 	toneProfiles: {
 		Casual: "Samimi",
@@ -499,6 +503,10 @@ const TR_TRANSLATIONS: UiTranslations = {
 				"Düz giriş — daha güçlü bir sorun veya vaatle başlamayı düşünün",
 			"opening-hook-pending":
 				"Açılış kancası için değerlendirilen giriş cümleleri",
+			"benefit-vs-spec-benefit":
+				"Müşteri faydası ifadesi (sonuç veya değer odağı)",
+			"benefit-vs-spec-spec":
+				"Teknik özellik ifadesi (donanım veya teknik detay odağı)",
 		},
 	},
 };

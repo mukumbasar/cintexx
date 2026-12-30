@@ -1,6 +1,7 @@
 import { getUiTranslations } from "../../services/i18n";
 import { useAppStore } from "../../store/useAppStore";
 import type { WorkerInitStatus } from "../../workers/nliProtocol";
+import { BrandWordmark } from "../header/Header";
 
 interface ModelLoadingScreenProps {
 	readonly status: Exclude<WorkerInitStatus, "ready">;
@@ -26,26 +27,23 @@ export function ModelLoadingScreen({
 			data-testid="model-loading-screen"
 			className="flex min-h-screen flex-col items-center justify-center bg-page px-6 py-12 text-ink"
 		>
-			<div className="w-full max-w-md rounded-xl border-2 border-line-strong bg-panel p-6 sm:p-8">
-				<div className="flex items-center gap-2.5">
-					<span
-						aria-hidden="true"
-						className="inline-block h-2.5 w-2.5 rounded-full bg-accent"
-					/>
-					<h1 className="text-xl font-bold tracking-tight text-brand">
-						analyze-text
-					</h1>
-				</div>
+			<div className="w-full max-w-md rounded-[20px] border border-tactile bg-panel p-6 shadow-tactile sm:p-8">
+				<BrandWordmark className="text-2xl" />
 
-				<p className="mt-2 text-sm text-ink-secondary">{t.loading.subtitle}</p>
+				<p className="mt-2 text-sm font-normal text-ink-secondary">
+					{t.loading.subtitle}
+				</p>
 
 				{status === "downloading" ? (
 					<div className="mt-6 flex flex-col gap-2.5">
-						<div className="flex items-center justify-between text-xs font-semibold">
+						<div className="flex items-center justify-between text-xs font-medium">
 							<span className="text-ink-secondary">
 								{t.loading.downloadingLabel}
 							</span>
-							<span data-testid="model-loading-progress" className="text-ink">
+							<span
+								data-testid="model-loading-progress"
+								className="font-semibold text-ink"
+							>
 								{safeProgress}%
 							</span>
 						</div>
@@ -56,10 +54,10 @@ export function ModelLoadingScreen({
 							aria-valuenow={safeProgress}
 							aria-valuemin={0}
 							aria-valuemax={100}
-							className="h-2.5 w-full overflow-hidden rounded-full border border-line bg-subtle"
+							className="h-2.5 w-full overflow-hidden rounded-full border border-tactile bg-subtle"
 						>
 							<div
-								className="h-full rounded-full bg-accent transition-all duration-200"
+								className="h-full rounded-full bg-ink transition-all duration-200"
 								style={{ width: `${safeProgress}%` }}
 							/>
 						</div>
@@ -76,10 +74,10 @@ export function ModelLoadingScreen({
 					<div className="mt-6 flex flex-col gap-4">
 						<div
 							role="alert"
-							className="rounded-lg border border-accent bg-accent-soft p-3.5 text-xs text-ink"
+							className="rounded-[12px] border border-accent bg-accent-soft p-3.5 text-xs text-ink"
 						>
 							<p className="font-semibold">{t.loading.errorHeading}</p>
-							<p className="mt-1 text-ink-secondary">
+							<p className="mt-1 font-normal text-ink-secondary">
 								{errorMessage ?? t.loading.defaultError}
 							</p>
 						</div>
@@ -87,7 +85,7 @@ export function ModelLoadingScreen({
 						<button
 							type="button"
 							onClick={onRetry}
-							className="inline-flex items-center justify-center rounded-lg border border-accent bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
+							className="inline-flex cursor-pointer items-center justify-center rounded-[12px] border border-tactile bg-active px-4 py-2 text-sm font-semibold text-ink shadow-tactile-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
 						>
 							{t.loading.retryButton}
 						</button>

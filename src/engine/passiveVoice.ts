@@ -473,6 +473,23 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"yanıl",
 	"yayıl",
 	"yorul",
+	// Active `-ıla/-ile/-ula/-üle` verbs undergoing vowel raising before `-yor`
+	// (e.g., `karşıla-` -> `karşılıyor`, `uygula-` -> `uyguluyor`); their true passives
+	// end in `-lan/-len` (`karşılanıyor`, `uygulanıyor`) and still match cleanly.
+	"algıl",
+	"büyül",
+	"doğrul",
+	"etkil",
+	"karşıl",
+	"kötül",
+	"kurgul",
+	"sergil",
+	"sorgul",
+	"uygul",
+	"ütül",
+	"vurgul",
+	"yankıl",
+	"yargıl",
 	// Active / reflexive / inchoative stems ending in -an/-en (post-vowel -n lookalikes)
 	"beğen",
 	"beslen",

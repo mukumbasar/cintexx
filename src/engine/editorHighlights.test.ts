@@ -218,6 +218,57 @@ describe("collectDeterministicHighlightHits", () => {
 			matchedText: expectedOpener,
 		});
 	});
+
+	it("collects Benefit vs. Spec sentence matches as structural for benefit and friction for spec with bounds guards", () => {
+		const benefitSentence =
+			"Ekibiniz otomatik raporlarla her hafta 6 saat zaman kazanır.";
+		const specSentence = "14 inç OLED ekran 120 Hz yenileme hızı sunar.";
+		const text = `${benefitSentence} ${specSentence}`;
+		const specStart = text.indexOf(specSentence);
+
+		const hits = collectDeterministicHighlightHits(text, "tr", null, [
+			{
+				start: 0,
+				end: benefitSentence.length,
+				label: "benefit",
+				text: benefitSentence,
+			},
+			{
+				start: specStart,
+				end: specStart + specSentence.length,
+				label: "spec",
+				text: specSentence,
+			},
+			{
+				start: 0,
+				end: text.length + 50,
+				label: "spec",
+				text: "out-of-bounds",
+			},
+		]);
+
+		const bvsHits = hits.filter((hit) => hit.metricId === "benefit-vs-spec");
+		expect(bvsHits).toEqual([
+			{
+				start: 0,
+				end: benefitSentence.length,
+				metricId: "benefit-vs-spec",
+				reasonKey: "benefit-vs-spec-benefit",
+				signalKind: "structural",
+				confidence: "high",
+				matchedText: benefitSentence,
+			},
+			{
+				start: specStart,
+				end: specStart + specSentence.length,
+				metricId: "benefit-vs-spec",
+				reasonKey: "benefit-vs-spec-spec",
+				signalKind: "friction",
+				confidence: "high",
+				matchedText: specSentence,
+			},
+		]);
+	});
 });
 
 describe("mapTextOffsetsToDocPositions", () => {

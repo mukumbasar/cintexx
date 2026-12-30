@@ -162,9 +162,63 @@ describe("analyzeEgoRatio", () => {
 		);
 		expect(trWeHeavy.language).toBe("tr");
 		expect(trWeHeavy.verdict).toBe("We-heavy");
-		expect(trWeHeavy.senderPluralCount).toBe(3);
+		expect(trWeHeavy.senderPluralCount).toBe(4);
 		expect(trWeHeavy.senderSingularCount).toBe(0);
-		expect(trWeHeavy.statDisplay).toBe("3:0 I/We:You");
+		expect(trWeHeavy.statDisplay).toBe("4:0 I/We:You");
+		expect(trWeHeavy.matches.map((m) => m.text)).toEqual([
+			"Biz",
+			"ekibimizle",
+			"üretiyoruz",
+			"sunuyoruz",
+		]);
+	});
+
+	it("matches symmetric Turkish 1st/2nd-person plural possessive and participle forms with case suffixes without false positives", () => {
+		const readerCaseText =
+			"İç mekâna adım attığınızda sürüş deneyiminizi yükselten aracınızla ekibinize hız kazandırın.";
+		const readerResult = analyzeEgoRatio(readerCaseText);
+		expect(readerResult.language).toBe("tr");
+		expect(readerResult.verdict).toBe("You-led");
+		expect(readerResult.senderCount).toBe(0);
+		expect(readerResult.readerCount).toBe(4);
+		expect(readerResult.matches.map((m) => m.text)).toEqual([
+			"attığınızda",
+			"deneyiminizi",
+			"aracınızla",
+			"ekibinize",
+		]);
+		for (const match of readerResult.matches) {
+			expect(readerCaseText.slice(match.start, match.end)).toBe(match.text);
+			expect(match.source).toBe("tr-verb-ending");
+		}
+
+		const senderCaseText =
+			"Ürünümüzü geliştirirken ekibimizle hedefimizi ve sistemimizde güveni koruduk.";
+		const senderResult = analyzeEgoRatio(senderCaseText);
+		expect(senderResult.language).toBe("tr");
+		expect(senderResult.verdict).toBe("We-heavy");
+		expect(senderResult.senderPluralCount).toBe(4);
+		expect(senderResult.senderSingularCount).toBe(0);
+		expect(senderResult.readerCount).toBe(0);
+		expect(senderResult.matches.map((m) => m.text)).toEqual([
+			"Ürünümüzü",
+			"ekibimizle",
+			"hedefimizi",
+			"sistemimizde",
+		]);
+		for (const match of senderResult.matches) {
+			expect(senderCaseText.slice(match.start, match.end)).toBe(match.text);
+			expect(match.senderNumber).toBe("plural");
+			expect(match.source).toBe("tr-verb-ending");
+		}
+
+		// Non-person Turkish nouns/adjectives ending near -niz/-miz/-ız/-ım/-ın must stay untouched
+		const falsePositiveGuard = analyzeEgoRatio(
+			"Temiz denizde omuz omuza, yalnız ve henüz yakın kımız ile yalıtım sağlandı.",
+		);
+		expect(falsePositiveGuard.language).toBe("tr");
+		expect(falsePositiveGuard.verdict).toBe("No pronouns");
+		expect(falsePositiveGuard.matches).toEqual([]);
 	});
 
 	it("does not misclassify the Turkish noun 'yorum' as a 1st-person verb", () => {

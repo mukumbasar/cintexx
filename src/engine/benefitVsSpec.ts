@@ -18,7 +18,7 @@ export const BENEFIT_VS_SPEC_METRIC_LABEL = "Benefit vs. Spec";
  * `pain`, `office`) fused with bilingual deterministic cues.
  */
 export const BVS_MIN_SENTENCE_WORDS = 4;
-export const BVS_MAX_SENTENCE_CHARS = 250;
+export const BVS_MAX_SENTENCE_CHARS = 400;
 export const BVS_MAX_SENTENCES = 10;
 export const BVS_MICRO_BATCH_SIZE = 3;
 export const BVS_MIN_CONFIDENCE = 0.44;
@@ -78,6 +78,8 @@ export type SentenceClaimLabel = "benefit" | "spec" | "neutral";
 export interface PreparedBvsSentence {
 	readonly text: string;
 	readonly cacheKey: string;
+	readonly start: number;
+	readonly end: number;
 }
 
 export interface BvsMlScores {
@@ -101,6 +103,16 @@ export interface SentenceClaimClassification {
 	readonly confidence: number;
 	/** Gap between top and runner-up class probability; near-ties below `BVS_MIN_MARGIN` are ignored. */
 	readonly margin?: number;
+	readonly start?: number;
+	readonly end?: number;
+	readonly text?: string;
+}
+
+export interface BenefitVsSpecSentenceMatch {
+	readonly start: number;
+	readonly end: number;
+	readonly label: "benefit" | "spec";
+	readonly text: string;
 }
 
 export interface BenefitVsSpecResult {
@@ -111,6 +123,7 @@ export interface BenefitVsSpecResult {
 	/** Rounded benefit percentage in [0, 100], or `null` when `benefitCount + specCount === 0`. */
 	readonly benefitPercent: number | null;
 	readonly statDisplay: string;
+	readonly matches: readonly BenefitVsSpecSentenceMatch[];
 }
 
 const WORD_START = "(?<![\\p{L}\\p{N}])";
@@ -174,11 +187,30 @@ const BVS_SPEC_REGEX = buildUnicodeBoundaryRegex(
 		"bulut\\s+depolama\\p{L}*",
 		"anahtar\\s+döndürme",
 		"şifreli",
-		// Hardware / physical specs & measurement units
-		"\\d+(?:[.,]\\d+)?\\s*(?:kg|g|mg|mm|cm|inç|inch|hz|ghz|mhz|gb|tb|mb|mah|w|mp|megapixel\\p{L}*|megapiksel\\p{L}*)",
+		// Hardware / physical specs & measurement units (EN compound hyphens + TR suffixes)
+		"\\d+(?:[.,]\\d+)?[\\s-]*(?:kg|mg|mm|cm|grams?|gram\\p{L}*|inch(?:es)?|inç\\p{L}*|liters?|litres?|litre\\p{L}*|ml|hp|bhp|horsepower|beygir\\p{L}*|hz|ghz|mhz|gb|tb|mb|mah|wh|kw|kwh|watts?|watt\\p{L}*|nm|db|fps|nits?|mp|megapixels?|megapiksel\\p{L}*)",
+		"\\d+(?:[.,]\\d+)?\\s*(?:g|w)",
+		"(?:180|360)(?:\\s*°|[\\s-]+(?:degrees?|derece\\p{L}*))",
 		"oled",
 		"amoled",
+		"qled",
+		"mini-?led",
+		"micro-?led",
+		"matrix\\s+led",
+		"led\\s+(?:display|screen|panel|headlights?|lights?|backlight\\p{L}*|far\\p{L}*|ekran\\p{L}*)",
 		"lcd",
+		"4k",
+		"8k",
+		"high-resolution",
+		"yüksek\\s+çözünürlük\\p{L}*",
+		"multimedia\\s+(?:display|screen)",
+		"multimedya\\s+ekran\\p{L}*",
+		"autonomous\\s+(?:driving|navigation|braking|parking|assist\\p{L}*|mode|pilot)",
+		"otonom\\s+(?:sürüş\\p{L}*|park|fren\\p{L}*|destek\\p{L}*|navigasyon)",
+		"assist(?:ance)?\\s+systems?",
+		"destek\\s+sistem\\p{L}*",
+		"hybrid\\s+(?:engine|motor|powertrain)",
+		"hibrit\\s+motor\\p{L}*",
 		"thunderbolt\\s*\\d*",
 		"usb-?c",
 		"hdmi",
@@ -228,6 +260,14 @@ const BVS_BENEFIT_REGEX = buildUnicodeBoundaryRegex(
 		"lift\\s+\\p{L}+",
 		"grow\\s+\\p{L}+",
 		"boost\\s+\\p{L}+",
+		"fuel\\s+(?:efficiency|economy)",
+		"lower\\s+(?:fuel|energy|power)\\s+(?:consumption|costs?|usage)",
+		"energy\\s+savings?",
+		"(?:all-day|long-distance|unmatched|superior)\\s+comfort",
+		"peace\\s+of\\s+mind",
+		"redefines?\\s+your\\s+\\p{L}+",
+		"transforms?\\s+every\\s+\\p{L}+",
+		"effortless(?:ly)?\\s+\\p{L}+",
 		// Turkish customer outcomes
 		"zaman\\s+kazan\\p{L}*",
 		"saat\\s+kazan\\p{L}*",
@@ -247,6 +287,14 @@ const BVS_BENEFIT_REGEX = buildUnicodeBoundaryRegex(
 		"kolayca\\s+büyüt\\p{L}*",
 		"hızlandırın",
 		"artırın",
+		"yakıt\\s+tasarruf\\p{L}*",
+		"en\\s+düşük\\s+yakıt\\s+tüketim\\p{L}*",
+		"enerji\\s+tasarruf\\p{L}*",
+		"(?:uzun\\s+yol|gün\\s+boyu|üst\\s+düzey|sürüş)\\s+konfor\\p{L}*",
+		"içiniz\\s+rahat",
+		"deneyiminizi\\s+baştan\\s+tanımla\\p{L}*",
+		"deneyime\\s+dönüştür\\p{L}*",
+		"zahmetsiz\\p{L}*",
 	].join("|"),
 );
 
@@ -441,7 +489,7 @@ export function buildBvsCacheKey(normalizedTruncatedText: string): string {
 /**
  * Extracts up to `BVS_MAX_SENTENCES` (10) valid sentences with at least
  * `BVS_MIN_SENTENCE_WORDS` (4) words, normalized whitespace, truncated at
- * `BVS_MAX_SENTENCE_CHARS` (250), and tagged with task-namespaced cache keys.
+ * `BVS_MAX_SENTENCE_CHARS` (400), and tagged with task-namespaced cache keys.
  */
 export function prepareBenefitVsSpecSentences(
 	text: string,
@@ -469,6 +517,8 @@ export function prepareBenefitVsSpecSentences(
 		prepared.push({
 			text: normalized,
 			cacheKey: buildBvsCacheKey(normalized),
+			start: span.start,
+			end: span.end,
 		});
 	}
 
@@ -600,6 +650,7 @@ export function scoreBenefitVsSpec(
 ): BenefitVsSpecResult {
 	let benefitCount = 0;
 	let specCount = 0;
+	const matches: BenefitVsSpecSentenceMatch[] = [];
 
 	for (const item of classifications) {
 		if (
@@ -614,10 +665,27 @@ export function scoreBenefitVsSpec(
 		) {
 			continue;
 		}
-		if (item.label === "benefit") {
-			benefitCount += 1;
-		} else if (item.label === "spec") {
-			specCount += 1;
+		if (item.label === "benefit" || item.label === "spec") {
+			if (item.label === "benefit") {
+				benefitCount += 1;
+			} else {
+				specCount += 1;
+			}
+			if (
+				item.start !== undefined &&
+				item.end !== undefined &&
+				Number.isFinite(item.start) &&
+				Number.isFinite(item.end) &&
+				item.start >= 0 &&
+				item.end > item.start
+			) {
+				matches.push({
+					start: item.start,
+					end: item.end,
+					label: item.label,
+					text: item.text ?? "",
+				});
+			}
 		}
 	}
 
@@ -630,6 +698,7 @@ export function scoreBenefitVsSpec(
 			evaluatedSentences: classifications.length,
 			benefitPercent: null,
 			statDisplay: "—",
+			matches: [],
 		};
 	}
 
@@ -650,5 +719,6 @@ export function scoreBenefitVsSpec(
 		evaluatedSentences: classifications.length,
 		benefitPercent,
 		statDisplay: `${benefitPercent}% benefit`,
+		matches,
 	};
 }

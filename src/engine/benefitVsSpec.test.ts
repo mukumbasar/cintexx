@@ -21,7 +21,7 @@ describe("prepareBenefitVsSpecSentences", () => {
 		).toEqual([]);
 	});
 
-	it("preserves decimals and en/tr abbreviations without fragmenting sentences, collapses whitespace, truncates at 250 chars, and caps at 10 sentences", () => {
+	it("preserves decimals and en/tr abbreviations without fragmenting sentences, collapses whitespace, truncates at 400 chars, and caps at 10 sentences", () => {
 		const decimalsAndAbbr =
 			"Save 1.500 TL and 2.5 hours daily, e.g. via automation, i.e. zero manual work. Raporları, örn. haftalık özetler vb. tek tıkla alın.";
 		const parsed = prepareBenefitVsSpecSentences(decimalsAndAbbr);
@@ -29,20 +29,27 @@ describe("prepareBenefitVsSpecSentences", () => {
 		expect(parsed[0]?.text).toBe(
 			"Save 1.500 TL and 2.5 hours daily, e.g. via automation, i.e. zero manual work.",
 		);
+		expect(decimalsAndAbbr.slice(parsed[0]?.start, parsed[0]?.end)).toBe(
+			parsed[0]?.text,
+		);
 		expect(parsed[0]?.cacheKey).toBe(
 			`${BVS_CACHE_KEY_PREFIX}${parsed[0]?.text}`,
 		);
 		expect(parsed[1]?.text).toBe(
 			"Raporları, örn. haftalık özetler vb. tek tıkla alın.",
 		);
+		expect(decimalsAndAbbr.slice(parsed[1]?.start, parsed[1]?.end)).toBe(
+			parsed[1]?.text,
+		);
 
-		// Collapses whitespace & truncates at 250 chars
-		const longSentence = `You   save   hours\t${"word ".repeat(80)}today.`;
+		// Collapses whitespace & truncates at BVS_MAX_SENTENCE_CHARS (400 chars)
+		const longSentence = `You   save   hours\t${"word ".repeat(100)}today.`;
 		const truncated = prepareBenefitVsSpecSentences(longSentence);
 		expect(truncated).toHaveLength(1);
 		expect(truncated[0]?.text.length).toBeLessThanOrEqual(
 			BVS_MAX_SENTENCE_CHARS,
 		);
+		expect(truncated[0]?.text.length).toBeGreaterThan(250);
 		expect(truncated[0]?.text).not.toContain("  ");
 		expect(truncated[0]?.cacheKey).toBe(
 			`${BVS_CACHE_KEY_PREFIX}${truncated[0]?.text}`,
@@ -71,6 +78,58 @@ describe("scoreBenefitVsSpec", () => {
 		expect(noClaims.specCount).toBe(0);
 		expect(noClaims.benefitPercent).toBeNull();
 		expect(noClaims.statDisplay).toBe("—");
+		expect(noClaims.matches).toEqual([]);
+	});
+
+	it("records sentence matches only for qualifying benefit and spec classifications with valid offsets", () => {
+		const scored = scoreBenefitVsSpec([
+			{
+				label: "benefit",
+				confidence: 0.78,
+				margin: 0.4,
+				start: 0,
+				end: 30,
+				text: "You save 4 hours every week.",
+			},
+			{
+				label: "spec",
+				confidence: 0.72,
+				margin: 0.35,
+				start: 31,
+				end: 65,
+				text: "Built on WebAssembly and ONNX.",
+			},
+			{
+				label: "neutral",
+				confidence: 0.9,
+				margin: 0.7,
+				start: 66,
+				end: 90,
+				text: "Welcome to our note.",
+			},
+			{
+				label: "benefit",
+				confidence: BVS_MIN_CONFIDENCE - 0.05,
+				margin: 0.2,
+				start: 91,
+				end: 120,
+				text: "Low confidence sentence.",
+			},
+		]);
+		expect(scored.matches).toEqual([
+			{
+				start: 0,
+				end: 30,
+				label: "benefit",
+				text: "You save 4 hours every week.",
+			},
+			{
+				start: 31,
+				end: 65,
+				label: "spec",
+				text: "Built on WebAssembly and ONNX.",
+			},
+		]);
 	});
 
 	it("derives Benefit-led (>= 60%), Balanced (40–59%), and Spec-heavy (< 40%) from rounded benefitPercent", () => {
@@ -239,5 +298,65 @@ describe("classifyBvsSentence (4-label WASM NLI + deterministic fusion)", () => 
 			"tr",
 		);
 		expect(casualLunch.label).toBe("neutral");
+	});
+
+	it("symmetrically matches bilingual EN hyphenated & TR suffixed physical-product specs and benefits without 'led' verb false positives", () => {
+		const neutralScores = {
+			benefit: 0.33,
+			spec: 0.33,
+			pain: 0.13,
+			office: 0.21,
+		};
+
+		// English physical specs (hyphenated compounds, 360-degree, Matrix LED, hybrid engine) & benefit
+		const enBenefit = classifyBvsSentence(
+			"Combining city agility and long-distance comfort, the new model redefines your driving experience.",
+			neutralScores,
+			"en",
+		);
+		expect(enBenefit.label).toBe("benefit");
+
+		const enSpec = classifyBvsSentence(
+			"Matrix LED headlights, 19-inch wheels, and a 1.5-liter hybrid engine deliver 180 horsepower with lower fuel consumption.",
+			neutralScores,
+			"en",
+		);
+		expect(enSpec.label).toBe("spec");
+
+		const enAssistSpec = classifyBvsSentence(
+			"Autonomous driving assist systems and a 360-degree camera come standard alongside a 12.3-inch high-resolution multimedia display.",
+			neutralScores,
+			"en",
+		);
+		expect(enAssistSpec.label).toBe("spec");
+
+		// Turkish suffixed physical specs (inçlik, litrelik, beygirlik, 360 derece) & benefit
+		const trBenefit = classifyBvsSentence(
+			"Şehir içi kıvraklığı ve uzun yol konforunu birleştiren yeni model, sürüş deneyiminizi baştan tanımlıyor.",
+			neutralScores,
+			"tr",
+		);
+		expect(trBenefit.label).toBe("benefit");
+
+		const trSpec = classifyBvsSentence(
+			"Matrix LED farları, 19 inçlik jantları ve 1.5 litrelik hibrit motoruyla 180 beygirlik performans ve sınıfının en düşük yakıt tüketimlerinden birini sunuyor.",
+			neutralScores,
+			"tr",
+		);
+		expect(trSpec.label).toBe("spec");
+
+		const trAssistSpec = classifyBvsSentence(
+			"Gelişmiş otonom sürüş destek sistemleri ve 360 derece kamera ile 12.3 inçlik yüksek çözünürlüklü multimedya ekranı sunar.",
+			neutralScores,
+			"tr",
+		);
+		expect(trAssistSpec.label).toBe("spec");
+
+		// Guard: English past-tense verb "led" and "autonomous teams" must not trigger spec cues
+		const enVerbGuard = analyzeBvsSentenceDeterministic(
+			"She led autonomous teams across three regions this quarter.",
+			"en",
+		);
+		expect(enVerbGuard.specHits).toBe(0);
 	});
 });

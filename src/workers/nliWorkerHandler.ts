@@ -394,7 +394,18 @@ export function createNliWorkerHandler(deps: NliWorkerDependencies) {
 				if (cached === undefined) {
 					return { label: "neutral", confidence: 0, margin: 0 };
 				}
-				return classifyBvsSentence(item.text, cached, language);
+				const fullSentenceText = text.slice(item.start, item.end);
+				const classification = classifyBvsSentence(
+					fullSentenceText,
+					cached,
+					language,
+				);
+				return {
+					...classification,
+					start: item.start,
+					end: item.end,
+					text: fullSentenceText,
+				};
 			},
 		);
 

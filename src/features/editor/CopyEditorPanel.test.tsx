@@ -336,7 +336,7 @@ describe("CopyEditorPanel", () => {
 		expect(storedAfterDecorations.state?.copyDoc).toEqual(initialDoc);
 		expect(storedAfterDecorations.state?.copyText).toBe(sampleCopy);
 
-		// Hovering overlapping segment "I" (Authority + Ego Ratio) shows both merged hits
+		// Hovering overlapping segment "I" (Authority + Ego Ratio) while Authority is pinned shows ONLY Authority
 		const overlapSpan = authoritySpans.find((span) => span.textContent === "I");
 		if (overlapSpan === undefined) {
 			throw new Error("Expected overlapping highlight span for 'I'");
@@ -346,10 +346,8 @@ describe("CopyEditorPanel", () => {
 		const tooltip = screen.getByTestId("editor-highlight-tooltip");
 		expect(tooltip).toHaveTextContent("Authority");
 		expect(tooltip).toHaveTextContent("Tentative phrasing weakens conviction");
-		expect(tooltip).toHaveTextContent("Ego Ratio");
-		expect(tooltip).toHaveTextContent(
-			"Singular sender pronoun (I focus) in opening (1.5×)",
-		);
+		expect(tooltip).not.toHaveTextContent("Ego Ratio");
+		expect(tooltip).not.toHaveTextContent("Opening Hook");
 
 		// Toggling UI language EN -> TR translates the open tooltip immediately without re-running analysis
 		act(() => {
@@ -361,16 +359,16 @@ describe("CopyEditorPanel", () => {
 		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
 			"Çekingen ifade ikna gücünü azaltıyor",
 		);
-		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
-			"Ego Oranı",
-		);
+		expect(
+			screen.getByTestId("editor-highlight-tooltip"),
+		).not.toHaveTextContent("Ego Oranı");
 
 		fireEvent.mouseOut(overlapSpan);
 		expect(
 			screen.queryByTestId("editor-highlight-tooltip"),
 		).not.toBeInTheDocument();
 
-		// Switching pin to Spam highlights "100% free"; keyboard focus/blur on "100%" opens/closes tooltip
+		// Switching pin to Spam highlights "100% free"; keyboard focus/blur on "100%" shows ONLY Spam
 		act(() => {
 			useAppStore.getState().togglePinnedHighlightMetric("spam");
 		});
@@ -384,7 +382,7 @@ describe("CopyEditorPanel", () => {
 		fireEvent.focus(pctSpan);
 		const focusTooltip = screen.getByTestId("editor-highlight-tooltip");
 		expect(focusTooltip).toHaveTextContent("Spam");
-		expect(focusTooltip).toHaveTextContent("Somutluk");
+		expect(focusTooltip).not.toHaveTextContent("Somutluk");
 
 		fireEvent.blur(pctSpan);
 		expect(
@@ -474,10 +472,10 @@ describe("CopyEditorPanel", () => {
 			);
 		}
 
-		// Benefit vs. Spec (Step 8) is not a spotlight button, while Opening Hook is
+		// Both Benefit vs. Spec (Step 8) and Opening Hook (Step 9) are spotlight buttons
 		expect(
 			screen.getByTestId("metric-card-benefit-vs-spec").querySelector("button"),
-		).toBeNull();
+		).not.toBeNull();
 		expect(
 			screen.getByTestId("metric-card-opening-hook").querySelector("button"),
 		).not.toBeNull();
@@ -643,7 +641,7 @@ describe("CopyEditorPanel", () => {
 			throw new Error("Expected spotlight button on Opening Hook card");
 		}
 
-		// Pinning Opening Hook highlights only the first 2 opener sentences as structural (purple)
+		// Pinning Opening Hook highlights only the first 2 opener sentences as structural (neutral)
 		await user.click(hookButton);
 		const painSpans = Array.from(
 			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
@@ -684,6 +682,95 @@ describe("CopyEditorPanel", () => {
 			"[data-highlight-id]",
 		);
 		expect(flatSpan).toHaveAttribute("data-highlight-variant", "friction-high");
+	});
+
+	it("spotlights Benefit vs. Spec sentences when hovered or pinned with structural for benefits and friction for specs", async () => {
+		const user = userEvent.setup();
+		const benefitSentence =
+			"You save 6 hours every week with automated summaries.";
+		const specSentence =
+			"The engine runs quantized ONNX models inside Web Workers.";
+		const sampleCopy = `${benefitSentence} ${specSentence}`;
+		const specStart = sampleCopy.indexOf(specSentence);
+
+		localStorage.setItem(
+			EDITOR_CONTENT_STORAGE_KEY,
+			JSON.stringify({
+				state: {
+					copyDoc: plainTextToTipTapDoc(sampleCopy),
+					copyText: sampleCopy,
+				},
+				version: 0,
+			}),
+		);
+		await act(async () => {
+			await useAppStore.persist.rehydrate();
+		});
+
+		render(<App />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+		const bvsCard = screen.getByTestId("metric-card-benefit-vs-spec");
+		const bvsButton = bvsCard.querySelector("button");
+		if (bvsButton === null) {
+			throw new Error("Expected spotlight button on Benefit vs. Spec card");
+		}
+
+		// Before ML result arrives, hovering shows no Benefit vs. Spec highlights
+		await user.hover(bvsButton);
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+
+		// Once fresh ML result arrives for the active text, Benefit renders structural and Spec renders friction
+		act(() => {
+			useAppStore.setState({
+				benefitVsSpecResult: {
+					verdict: "Balanced",
+					benefitCount: 1,
+					specCount: 1,
+					evaluatedSentences: 2,
+					benefitPercent: 50,
+					statDisplay: "50% benefit",
+					matches: [
+						{
+							start: 0,
+							end: benefitSentence.length,
+							label: "benefit",
+							text: benefitSentence,
+						},
+						{
+							start: specStart,
+							end: specStart + specSentence.length,
+							label: "spec",
+							text: specSentence,
+						},
+					],
+				},
+				benefitVsSpecAnalyzedText: sampleCopy,
+				isAnalyzingBenefitVsSpec: false,
+			});
+		});
+
+		await user.click(bvsButton);
+		await user.unhover(bvsButton);
+		expect(bvsCard).toHaveAttribute("data-spotlight-pinned", "true");
+
+		const spans = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		);
+		const benefitSpans = spans.filter(
+			(span) => span.getAttribute("data-highlight-variant") === "structural",
+		);
+		const specSpans = spans.filter(
+			(span) => span.getAttribute("data-highlight-variant") === "friction-high",
+		);
+		expect(benefitSpans.map((span) => span.textContent).join("")).toBe(
+			benefitSentence,
+		);
+		expect(specSpans.map((span) => span.textContent).join("")).toBe(
+			specSentence,
+		);
 	});
 
 	it("clears all editor content, restores cleared text via Undo, and caps Undo to at most 3 steps", async () => {

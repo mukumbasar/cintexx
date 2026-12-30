@@ -3,6 +3,10 @@ import {
 	type AuthorityMatch,
 	analyzeAuthority,
 } from "./authority";
+import {
+	BENEFIT_VS_SPEC_METRIC_ID,
+	type BenefitVsSpecSentenceMatch,
+} from "./benefitVsSpec";
 import { analyzeEgoRatio, EGO_METRIC_ID, type EgoMatch } from "./egoRatio";
 import {
 	OPENING_HOOK_METRIC_ID,
@@ -34,6 +38,7 @@ export type HighlightMetricId =
 	| typeof SENSORY_CONCRETE_METRIC_ID
 	| typeof READABILITY_METRIC_ID
 	| typeof SPAM_METRIC_ID
+	| typeof BENEFIT_VS_SPEC_METRIC_ID
 	| typeof OPENING_HOOK_METRIC_ID;
 
 export const HIGHLIGHTABLE_METRIC_IDS: ReadonlySet<HighlightMetricId> = new Set(
@@ -44,6 +49,7 @@ export const HIGHLIGHTABLE_METRIC_IDS: ReadonlySet<HighlightMetricId> = new Set(
 		SENSORY_CONCRETE_METRIC_ID,
 		READABILITY_METRIC_ID,
 		SPAM_METRIC_ID,
+		BENEFIT_VS_SPEC_METRIC_ID,
 		OPENING_HOOK_METRIC_ID,
 	],
 );
@@ -93,7 +99,9 @@ export type HighlightReasonKey =
 	| "opening-hook-pain"
 	| "opening-hook-promise"
 	| "opening-hook-flat"
-	| "opening-hook-pending";
+	| "opening-hook-pending"
+	| "benefit-vs-spec-benefit"
+	| "benefit-vs-spec-spec";
 
 export interface HighlightHitMetadata {
 	readonly metricId: HighlightMetricId;
@@ -197,6 +205,7 @@ const METRIC_PRIORITY: ReadonlyMap<HighlightMetricId, number> = new Map([
 	[READABILITY_METRIC_ID, 4],
 	[EGO_METRIC_ID, 5],
 	[OPENING_HOOK_METRIC_ID, 6],
+	[BENEFIT_VS_SPEC_METRIC_ID, 7],
 ]);
 
 function mapEgoReasonKey(match: EgoMatch): HighlightReasonKey {
@@ -304,6 +313,7 @@ export function collectDeterministicHighlightHits(
 	text: string,
 	languageOverride?: SupportedLanguage,
 	openingHookVerdict?: OpeningHookVerdict | null,
+	benefitVsSpecMatches?: readonly BenefitVsSpecSentenceMatch[] | null,
 ): TextHighlightRange[] {
 	if (text.trim().length === 0) {
 		return [];
@@ -432,6 +442,29 @@ export function collectDeterministicHighlightHits(
 			confidence: "high",
 			matchedText: text.slice(openingHook.start, openingHook.end),
 		});
+	}
+
+	if (benefitVsSpecMatches !== undefined && benefitVsSpecMatches !== null) {
+		for (const match of benefitVsSpecMatches) {
+			if (
+				!isValidOffsetRange(match.start, match.end) ||
+				match.end > text.length
+			) {
+				continue;
+			}
+			hits.push({
+				start: match.start,
+				end: match.end,
+				metricId: BENEFIT_VS_SPEC_METRIC_ID,
+				reasonKey:
+					match.label === "benefit"
+						? "benefit-vs-spec-benefit"
+						: "benefit-vs-spec-spec",
+				signalKind: match.label === "spec" ? "friction" : "structural",
+				confidence: "high",
+				matchedText: text.slice(match.start, match.end),
+			});
+		}
 	}
 
 	return hits;
@@ -825,6 +858,7 @@ export function buildEditorHighlightSegments(
 	text: string,
 	languageOverride?: SupportedLanguage,
 	openingHookVerdict?: OpeningHookVerdict | null,
+	benefitVsSpecMatches?: readonly BenefitVsSpecSentenceMatch[] | null,
 ): FlattenedHighlightSegment[] {
 	if (text.trim().length === 0 || doc.content.size <= 0) {
 		return [];
@@ -834,6 +868,7 @@ export function buildEditorHighlightSegments(
 		text,
 		languageOverride,
 		openingHookVerdict,
+		benefitVsSpecMatches,
 	);
 	if (textHits.length === 0) {
 		return [];

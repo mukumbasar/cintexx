@@ -219,6 +219,18 @@ describe("createNliWorkerHandler", () => {
 				statDisplay: "75% benefit",
 			},
 		});
+		if (posted[1]?.type === "benefit-vs-spec-result") {
+			expect(posted[1].result.matches).toHaveLength(4);
+			expect(posted[1].result.matches.map((m) => m.label)).toEqual([
+				"benefit",
+				"benefit",
+				"spec",
+				"benefit",
+			]);
+			for (const match of posted[1].result.matches) {
+				expect(fiveSentences.slice(match.start, match.end)).toBe(match.text);
+			}
+		}
 		expect(posted[2]).toMatchObject({
 			type: "opening-hook-result",
 			requestId: 1,

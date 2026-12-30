@@ -179,6 +179,33 @@ describe("analyzePassiveVoice", () => {
 		}
 	});
 
+	it("does not misclassify Turkish active -ıla/-ile/-ula/-üle verbs with -yor vowel raising while preserving their true -lan/-len passives", () => {
+		const activeVowelRaising =
+			"Kokpit sizi karşılıyor, sistem kuralları uyguluyor, rapor farkı vurguluyor, ekip veriyi sorguluyor, model deseni algılıyor, tasarım kullanıcıyı etkiliyor, galeri modelleri sergiliyor ve test sonucu doğruluyor.";
+		const activeResult = analyzePassiveVoice(activeVowelRaising);
+		expect(activeResult.language).toBe("tr");
+		expect(activeResult.count).toBe(0);
+		expect(activeResult.verdict).toBe("Active");
+		expect(activeResult.matches).toEqual([]);
+
+		const truePassives =
+			"Müşteriler kapıda karşılanıyor, yeni kurallar uygulandı, güvenlik vurgulanacak, performans etkileniyor, modeller sergilendi ve kimlik doğrulanabilir.";
+		const passiveResult = analyzePassiveVoice(truePassives);
+		expect(passiveResult.language).toBe("tr");
+		expect(passiveResult.matches.map((m) => m.text)).toEqual([
+			"karşılanıyor",
+			"uygulandı",
+			"vurgulanacak",
+			"etkileniyor",
+			"sergilendi",
+			"doğrulanabilir",
+		]);
+		for (const match of passiveResult.matches) {
+			expect(truePassives.slice(match.start, match.end)).toBe(match.text);
+			expect(match.source).toBe("tr-passive-suffix");
+		}
+	});
+
 	it("applies sentence-share thresholds accurately for Active, Mixed, and Passive-heavy verdicts", () => {
 		// 1 passive sentence out of 7 -> 0.143 < PASSIVE_MIXED_MIN_SHARE (0.15) -> Active
 		const activeDoc =

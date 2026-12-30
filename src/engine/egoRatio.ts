@@ -204,17 +204,23 @@ const TR_READER_PRONOUNS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Linear-time Turkish pro-drop person ending matchers:
+ * Linear-time Turkish pro-drop person & possessive ending matchers:
  * - 1st-person singular continuous: -iyorum/-ıyorum/-uyorum/-üyorum
  * - 1st-person plural continuous: -iyoruz/-ıyoruz/-uyoruz/-üyoruz
  *   (both require a stem before the narrow vowel so the noun "yorum" is never matched).
- * - 2nd-person plural/polite: -sınız/-siniz/-sunuz/-sünüz, -ınız/-iniz/-unuz/-ünüz
- *   (requires at least 2 stem letters).
+ * - 1st-person plural possessive/participle (optionally followed by harmonic case/instrumental
+ *   suffixes): -ımız/-imiz/-umuz/-ümüz (+ a/e/ı/i/u/ü/da/de/dan/den/la/le/ın/in/un/ün),
+ *   requiring at least 2 stem letters so nouns like "kımız" are never matched.
+ * - 2nd-person plural/polite: -sınız/-siniz/-sunuz/-sünüz (word-final) or
+ *   -ınız/-iniz/-unuz/-ünüz (optionally followed by harmonic case/instrumental suffixes),
+ *   requiring at least 2 stem letters.
  */
 const TR_FIRST_PERSON_SINGULAR_ENDING_REGEX = /^\p{L}+[ıiuü]yorum$/u;
 const TR_FIRST_PERSON_PLURAL_ENDING_REGEX = /^\p{L}+[ıiuü]yoruz$/u;
+const TR_FIRST_PERSON_PLURAL_POSSESSIVE_REGEX =
+	/^\p{L}{2,}(?:ımız(?:a|ı|da|dan|la|ın)?|imiz(?:e|i|de|den|le|in)?|umuz(?:a|u|da|dan|la|un)?|ümüz(?:e|ü|de|den|le|ün)?)$/u;
 const TR_SECOND_PERSON_ENDING_REGEX =
-	/^\p{L}{2,}(?:sınız|siniz|sunuz|sünüz|ınız|iniz|unuz|ünüz)$/u;
+	/^\p{L}{2,}(?:sınız|siniz|sunuz|sünüz|ınız(?:a|ı|da|dan|la|ın)?|iniz(?:e|i|de|den|le|in)?|unuz(?:a|u|da|dan|la|un)?|ünüz(?:e|ü|de|den|le|ün)?)$/u;
 
 const APOSTROPHE_REGEX = /['’]/;
 
@@ -399,7 +405,10 @@ function classifyTurkishToken(
 		};
 	}
 
-	if (TR_FIRST_PERSON_PLURAL_ENDING_REGEX.test(normalized)) {
+	if (
+		TR_FIRST_PERSON_PLURAL_ENDING_REGEX.test(normalized) ||
+		TR_FIRST_PERSON_PLURAL_POSSESSIVE_REGEX.test(normalized)
+	) {
 		return {
 			role: "sender",
 			senderNumber: "plural",

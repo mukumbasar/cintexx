@@ -26,7 +26,6 @@ import {
 	formatDetectedLanguageTooltip,
 	formatDropError,
 	formatReadingTimeDisplay,
-	formatUndoTooltip,
 	formatWordCountTooltip,
 	getUiTranslations,
 } from "../../services/i18n";
@@ -82,6 +81,10 @@ export function CopyEditorPanel() {
 	);
 	const pinnedHighlightMetric = useAppStore(
 		(state) => state.pinnedHighlightMetric,
+	);
+	const benefitVsSpecResult = useAppStore((state) => state.benefitVsSpecResult);
+	const benefitVsSpecAnalyzedText = useAppStore(
+		(state) => state.benefitVsSpecAnalyzedText,
 	);
 	const openingHookResult = useAppStore((state) => state.openingHookResult);
 	const openingHookAnalyzedText = useAppStore(
@@ -226,7 +229,7 @@ export function CopyEditorPanel() {
 				"aria-label": t.editor.ariaLabel,
 				"aria-multiline": "true",
 				class:
-					"w-full flex-1 px-5 py-4 text-base leading-relaxed text-ink focus:outline-none",
+					"w-full flex-1 px-5 py-4 text-base font-normal leading-relaxed text-ink focus:outline-none",
 			},
 			handleDOMEvents: {
 				dragover: (_view, event) => {
@@ -320,11 +323,16 @@ export function CopyEditorPanel() {
 		// Track copyText so updates fire on the ~250 ms deterministic cycle.
 		void copyText;
 		const plainText = editor.getText({ blockSeparator: "\n\n" });
+		const activeBenefitVsSpecMatches =
+			benefitVsSpecResult !== null && benefitVsSpecAnalyzedText === plainText
+				? benefitVsSpecResult.matches
+				: null;
 		const nextSegments = buildEditorHighlightSegments(
 			editor.state.doc,
 			plainText,
 			undefined,
 			freshOpeningHookVerdict,
+			activeBenefitVsSpecMatches,
 		);
 		highlightSegmentsRef.current = nextSegments;
 		dispatchDiagnosticHighlights(
@@ -340,7 +348,13 @@ export function CopyEditorPanel() {
 				? current
 				: null;
 		});
-	}, [editor, copyText, freshOpeningHookVerdict]);
+	}, [
+		editor,
+		copyText,
+		freshOpeningHookVerdict,
+		benefitVsSpecResult,
+		benefitVsSpecAnalyzedText,
+	]);
 
 	// Update spotlight styling immediately on card hover/click without re-running analysis.
 	useEffect(() => {
@@ -518,127 +532,193 @@ export function CopyEditorPanel() {
 		dropErrorCode !== null ? formatDropError(dropErrorCode, uiLanguage) : null;
 
 	return (
-		<section
-			aria-label={t.editor.ariaLabel}
-			className="flex h-[28rem] min-h-0 flex-col overflow-hidden rounded-xl border border-line-strong bg-editor lg:h-[max(40rem,calc(100vh-12rem))]"
-		>
-			<div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-subtle px-4 py-3 sm:px-5">
-				<div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
-					<div
-						data-testid="reading-time-slot"
-						className="flex items-center gap-2"
-					>
-						<span className="font-medium text-ink-muted">
-							{t.editor.readingTimeLabel}
-						</span>
-						<span
-							data-testid="reading-time-value"
-							title={formatWordCountTooltip(readingTime.wordCount, uiLanguage)}
-							className="rounded-md border border-line bg-panel px-2 py-0.5 font-semibold text-ink"
-						>
-							{formatReadingTimeDisplay(readingTime, uiLanguage)}
-						</span>
-					</div>
-
-					<div
-						data-testid="language-detection-slot"
-						className="flex items-center gap-2"
-					>
-						<span className="font-medium text-ink-muted">
-							{t.editor.languageLabel}
-						</span>
-						<span
-							data-testid="language-detection-value"
-							title={formatDetectedLanguageTooltip(
-								detectedLanguage,
-								uiLanguage,
-							)}
-							className="rounded-md border border-line bg-panel px-2 py-0.5 font-semibold text-ink"
-						>
-							{languageDisplay}
-						</span>
-					</div>
-				</div>
-
-				<div className="flex items-center gap-1.5">
-					<button
-						type="button"
-						data-testid="editor-undo-button"
-						aria-label={t.editor.undoAriaLabel}
-						title={formatUndoTooltip(remainingUndoSteps, uiLanguage)}
-						disabled={remainingUndoSteps <= 0}
-						onClick={handleUndo}
-						className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
-					>
-						<span>{t.editor.undoButton}</span>
-						{remainingUndoSteps > 0 ? (
-							<span
-								data-testid="editor-undo-count"
-								className="rounded-full bg-badge px-1.5 py-0 text-[10px] font-bold text-on-badge"
-							>
-								{remainingUndoSteps}
-							</span>
-						) : null}
-					</button>
-
-					<button
-						type="button"
-						data-testid="editor-clear-button"
-						aria-label={t.editor.clearAriaLabel}
-						disabled={isEmpty}
-						onClick={handleClearAll}
-						className="inline-flex cursor-pointer items-center rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
-					>
-						{t.editor.clearButton}
-					</button>
-				</div>
-			</div>
-
-			{dropError !== null ? (
-				<div
-					role="alert"
-					className="flex shrink-0 items-center justify-between gap-3 border-b border-accent bg-accent-soft px-4 py-2 text-xs font-medium text-ink sm:px-5"
-				>
-					<span>{dropError}</span>
-					<button
-						type="button"
-						onClick={() => setDropErrorCode(null)}
-						className="rounded px-2 py-0.5 text-xs font-semibold text-ink underline decoration-accent underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
-					>
-						{t.editor.dismissButton}
-					</button>
-				</div>
-			) : null}
-
-			<div
-				data-testid="copy-editor-scroll-container"
-				onScroll={() => setTooltipTarget(null)}
-				className={`tiptap-copy-editor relative flex min-h-0 flex-1 flex-col overflow-y-auto transition-colors ${
-					isDraggingFile
-						? "bg-accent-soft ring-2 ring-inset ring-accent"
-						: "bg-editor"
-				}`}
+		<div className="lg:relative lg:min-h-[36rem]">
+			<section
+				aria-label={t.editor.ariaLabel}
+				className="flex h-[28rem] min-h-0 flex-col overflow-hidden rounded-[20px] border border-tactile bg-editor shadow-tactile lg:absolute lg:inset-0 lg:h-full"
 			>
-				{isEmpty ? (
-					<p
-						aria-hidden="true"
-						className="pointer-events-none absolute inset-x-5 top-4 text-base text-ink-muted"
+				<div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-toolbar px-4 py-3 sm:px-5">
+					<div className="inline-flex flex-wrap items-center gap-2.5 rounded-full border border-tactile bg-toolbar px-3 py-1 text-xs shadow-tactile-sm sm:text-sm">
+						<div
+							data-testid="reading-time-slot"
+							className="flex items-center gap-1.5"
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.75"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="h-3.5 w-3.5 shrink-0 text-icon"
+							>
+								<circle cx="12" cy="12" r="9" />
+								<path d="M12 7v5l3 2" />
+							</svg>
+							<span className="font-medium text-ink-muted">
+								{t.editor.readingTimeLabel}
+							</span>
+							<span
+								data-testid="reading-time-value"
+								title={formatWordCountTooltip(
+									readingTime.wordCount,
+									uiLanguage,
+								)}
+								className="rounded-[12px] border border-tactile bg-active px-2.5 py-0.5 font-semibold text-ink shadow-tactile-sm"
+							>
+								{formatReadingTimeDisplay(readingTime, uiLanguage)}
+							</span>
+						</div>
+
+						<span
+							aria-hidden="true"
+							className="hidden h-3.5 w-px bg-line-strong sm:inline-block"
+						/>
+
+						<div
+							data-testid="language-detection-slot"
+							className="flex items-center gap-1.5"
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.75"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="h-3.5 w-3.5 shrink-0 text-icon"
+							>
+								<circle cx="12" cy="12" r="9" />
+								<path d="M3 12h18" />
+								<path d="M12 3a14 14 0 0 1 0 18" />
+								<path d="M12 3a14 14 0 0 0 0 18" />
+							</svg>
+							<span className="font-medium text-ink-muted">
+								{t.editor.languageLabel}
+							</span>
+							<span
+								data-testid="language-detection-value"
+								title={formatDetectedLanguageTooltip(
+									detectedLanguage,
+									uiLanguage,
+								)}
+								className="rounded-[12px] border border-tactile bg-active px-2.5 py-0.5 font-semibold text-ink shadow-tactile-sm"
+							>
+								{languageDisplay}
+							</span>
+						</div>
+					</div>
+
+					<div className="inline-flex items-center gap-1 rounded-full border border-tactile bg-toolbar p-1 shadow-tactile-sm">
+						<button
+							type="button"
+							data-testid="editor-undo-button"
+							aria-label={t.editor.undoAriaLabel}
+							disabled={remainingUndoSteps <= 0}
+							onClick={handleUndo}
+							className="inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-tactile bg-active px-2.5 py-1 text-xs font-medium text-ink shadow-tactile-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:opacity-45 disabled:shadow-none sm:text-sm"
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.75"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="h-3.5 w-3.5 shrink-0 text-icon"
+							>
+								<path d="M9 14 4 9l5-5" />
+								<path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+							</svg>
+							<span>{t.editor.undoButton}</span>
+							{remainingUndoSteps > 0 ? (
+								<span
+									data-testid="editor-undo-count"
+									className="rounded-full bg-badge px-1.5 py-0 text-[10px] font-semibold text-on-badge"
+								>
+									{remainingUndoSteps}
+								</span>
+							) : null}
+						</button>
+
+						<button
+							type="button"
+							data-testid="editor-clear-button"
+							aria-label={t.editor.clearAriaLabel}
+							disabled={isEmpty}
+							onClick={handleClearAll}
+							className="inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-tactile bg-active px-2.5 py-1 text-xs font-medium text-ink shadow-tactile-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:opacity-45 disabled:shadow-none sm:text-sm"
+						>
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.75"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="h-3.5 w-3.5 shrink-0 text-icon"
+							>
+								<path d="M3 6h18" />
+								<path d="M8 6V4h8v2" />
+								<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+							</svg>
+							<span>{t.editor.clearButton}</span>
+						</button>
+					</div>
+				</div>
+
+				{dropError !== null ? (
+					<div
+						role="alert"
+						className="flex shrink-0 items-center justify-between gap-3 border-b border-accent bg-accent-soft px-4 py-2 text-xs font-medium text-ink sm:px-5"
 					>
-						{t.editor.placeholder}
-					</p>
+						<span>{dropError}</span>
+						<button
+							type="button"
+							onClick={() => setDropErrorCode(null)}
+							className="cursor-pointer rounded-[12px] px-2 py-0.5 text-xs font-semibold text-ink underline decoration-accent underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
+						>
+							{t.editor.dismissButton}
+						</button>
+					</div>
 				) : null}
 
-				<EditorContent editor={editor} className="flex flex-1 flex-col" />
+				<div
+					data-testid="copy-editor-scroll-container"
+					onScroll={() => setTooltipTarget(null)}
+					className={`tiptap-copy-editor relative flex min-h-0 flex-1 flex-col overflow-y-auto transition-colors ${
+						isDraggingFile
+							? "bg-accent-soft ring-2 ring-inset ring-accent"
+							: "bg-editor"
+					}`}
+				>
+					{isEmpty ? (
+						<p
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-x-5 top-4 text-base font-normal text-ink-muted"
+						>
+							{t.editor.placeholder}
+						</p>
+					) : null}
 
-				{activeTooltipSegment !== null && tooltipTarget !== null ? (
-					<HighlightTooltip
-						segment={activeTooltipSegment}
-						anchorRect={tooltipTarget.anchorRect}
-						uiLanguage={uiLanguage}
-						spotlightMetric={activeSpotlightMetric}
-					/>
-				) : null}
-			</div>
-		</section>
+					<EditorContent editor={editor} className="flex flex-1 flex-col" />
+
+					{pinnedHighlightMetric !== null &&
+					activeTooltipSegment !== null &&
+					tooltipTarget !== null ? (
+						<HighlightTooltip
+							segment={activeTooltipSegment}
+							anchorRect={tooltipTarget.anchorRect}
+							uiLanguage={uiLanguage}
+							pinnedMetric={pinnedHighlightMetric}
+						/>
+					) : null}
+				</div>
+			</section>
+		</div>
 	);
 }

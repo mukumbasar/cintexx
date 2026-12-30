@@ -214,15 +214,34 @@ export function ParametersPanel() {
 		setTargetTone(event.target.value as TargetToneProfile);
 	};
 
+	const isToneOffTone = toneAlignment?.verdict === "Off-tone";
+
 	return (
 		<section
 			aria-label={t.parameters.sectionAriaLabel}
-			className="flex min-h-0 flex-col gap-5 bg-page lg:sticky lg:top-6"
+			className="flex min-h-0 flex-col gap-5 bg-page lg:sticky lg:top-6 lg:self-start lg:gap-6"
 		>
-			<div className="flex w-1/2 min-w-[13.5rem] max-w-full items-center justify-between gap-2.5 rounded-xl border border-line-strong bg-subtle px-3.5 py-2 sm:w-1/4">
+			<div className="inline-flex w-fit max-w-full items-center gap-2.5 rounded-full border border-tactile bg-toolbar py-1.5 pr-2 pl-3.5 shadow-tactile">
+				<svg
+					aria-hidden="true"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="1.75"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					className="h-4 w-4 shrink-0 text-icon"
+				>
+					<line x1="4" x2="10" y1="8" y2="8" />
+					<line x1="14" x2="20" y1="8" y2="8" />
+					<circle cx="12" cy="8" r="2" />
+					<line x1="4" x2="6" y1="16" y2="16" />
+					<line x1="10" x2="20" y1="16" y2="16" />
+					<circle cx="8" cy="16" r="2" />
+				</svg>
 				<label
 					htmlFor="target-tone-profile"
-					className="whitespace-nowrap text-xs font-semibold tracking-wide text-ink sm:text-sm"
+					className="whitespace-nowrap text-xs font-medium tracking-wide text-ink sm:text-sm"
 				>
 					{t.editor.targetToneLabel}
 				</label>
@@ -231,7 +250,7 @@ export function ParametersPanel() {
 					aria-label={t.editor.targetToneAriaLabel}
 					value={targetTone}
 					onChange={handleToneChange}
-					className="rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-ring sm:text-sm"
+					className="cursor-pointer rounded-[12px] border border-tactile bg-active px-3 py-1 text-xs font-semibold text-ink shadow-tactile-sm transition-all focus:outline-none focus:ring-2 focus:ring-accent-ring sm:text-sm"
 				>
 					{TARGET_TONE_PROFILES.map((profile) => (
 						<option key={profile} value={profile}>
@@ -242,11 +261,11 @@ export function ParametersPanel() {
 			</div>
 
 			<div className="flex flex-col gap-3">
-				<div className="flex items-center justify-between">
+				<div className="flex items-center justify-between px-1">
 					<h2 className="text-xs font-semibold tracking-wider text-ink-muted uppercase">
 						{t.parameters.heading}
 					</h2>
-					<span className="text-xs text-ink-muted">
+					<span className="text-xs font-medium text-ink-muted">
 						{t.parameters.countLabel}
 					</span>
 				</div>
@@ -340,11 +359,13 @@ export function ParametersPanel() {
 							highlightMetricId !== null &&
 							activeSpotlightMetric === highlightMetricId;
 
-						const cardBorderClass = isSpotlighted
-							? "border-accent ring-1 ring-accent"
+						const cardSurfaceClass = isSpotlighted
+							? highlightAttention
+								? "border-accent bg-active shadow-tactile ring-1 ring-accent"
+								: "border-tactile bg-active shadow-tactile ring-1 ring-accent-ring"
 							: highlightAttention
-								? "border-accent"
-								: "border-line";
+								? "border-accent bg-panel shadow-tactile-sm hover:bg-active"
+								: "border-tactile bg-panel shadow-tactile-sm hover:bg-active";
 
 						if (highlightMetricId !== null) {
 							return (
@@ -353,7 +374,7 @@ export function ParametersPanel() {
 									data-testid={`metric-card-${metric.id}`}
 									data-spotlight-active={isSpotlighted ? "true" : "false"}
 									data-spotlight-pinned={isPinned ? "true" : "false"}
-									className={`flex min-h-[5.5rem] flex-col rounded-lg border bg-panel transition-colors hover:border-line-strong ${cardBorderClass}`}
+									className={`flex min-h-[5.5rem] flex-col rounded-[16px] border transition-all ${cardSurfaceClass}`}
 								>
 									<button
 										type="button"
@@ -368,15 +389,15 @@ export function ParametersPanel() {
 										onClick={() =>
 											togglePinnedHighlightMetric(highlightMetricId)
 										}
-										className="flex h-full w-full cursor-pointer flex-col justify-between rounded-lg p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
+										className="flex h-full w-full cursor-pointer flex-col justify-between rounded-[16px] p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
 									>
 										<div className="flex items-center justify-between gap-2">
-											<span className="text-base font-bold tracking-tight text-ink">
+											<span className="text-sm font-semibold tracking-wider text-ink uppercase">
 												{t.parameters.metricLabels[metric.id]}
 											</span>
 											<div className="flex items-center gap-1.5">
 												{isPinned ? (
-													<span className="rounded-full bg-badge px-1.5 py-0.5 text-[10px] font-semibold text-on-badge">
+													<span className="rounded-full bg-badge px-2 py-0.5 text-[10px] font-medium text-on-badge">
 														{t.highlights.spotlightPinnedLabel}
 													</span>
 												) : null}
@@ -389,10 +410,12 @@ export function ParametersPanel() {
 											</div>
 										</div>
 										<div className="mt-2 flex flex-col">
-											<p className="text-sm font-semibold text-ink-secondary">
+											<p className="text-sm font-medium text-ink-secondary">
 												{verdict}
 											</p>
-											<p className="text-xs text-ink-muted">{stat}</p>
+											<p className="text-xs font-normal text-ink-muted">
+												{stat}
+											</p>
 										</div>
 									</button>
 								</article>
@@ -403,10 +426,10 @@ export function ParametersPanel() {
 							<article
 								key={metric.id}
 								data-testid={`metric-card-${metric.id}`}
-								className={`flex min-h-[5.5rem] flex-col justify-between rounded-lg border bg-panel p-3.5 ${cardBorderClass}`}
+								className={`flex min-h-[5.5rem] flex-col justify-between rounded-[16px] border p-3.5 ${cardSurfaceClass}`}
 							>
 								<div className="flex items-center justify-between gap-2">
-									<h3 className="text-base font-bold tracking-tight text-ink">
+									<h3 className="text-sm font-semibold tracking-wider text-ink uppercase">
 										{t.parameters.metricLabels[metric.id]}
 									</h3>
 									{highlightAttention ? (
@@ -417,10 +440,10 @@ export function ParametersPanel() {
 									) : null}
 								</div>
 								<div className="mt-2 flex flex-col">
-									<p className="text-sm font-semibold text-ink-secondary">
+									<p className="text-sm font-medium text-ink-secondary">
 										{verdict}
 									</p>
-									<p className="text-xs text-ink-muted">{stat}</p>
+									<p className="text-xs font-normal text-ink-muted">{stat}</p>
 								</div>
 							</article>
 						);
@@ -431,29 +454,29 @@ export function ParametersPanel() {
 			<section
 				aria-label={t.parameters.toneSectionAriaLabel}
 				data-testid="tone-alignment-panel"
-				className="w-full rounded-xl border-2 border-line-tone bg-tone p-4 sm:p-5"
+				className={`w-full rounded-[20px] border bg-tone p-4 shadow-tactile sm:p-5 ${
+					isToneOffTone ? "border-accent" : "border-tactile"
+				}`}
 			>
 				<div className="flex flex-wrap items-center justify-between gap-2">
+					<h2 className="text-lg font-semibold tracking-wider text-ink uppercase sm:text-xl">
+						{t.parameters.toneHeading}
+					</h2>
+
 					<div className="flex items-center gap-2">
 						<span
-							aria-hidden="true"
-							className="inline-block h-2.5 w-2.5 rounded-full bg-accent"
-						/>
-						<h2 className="text-sm font-bold tracking-wide text-brand uppercase">
-							{t.parameters.toneHeading}
-						</h2>
-					</div>
-
-					<span
-						data-testid="tone-target-badge"
-						className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-badge px-3 py-1 text-xs font-semibold text-on-badge"
-					>
+							data-testid="tone-target-badge"
+							className="inline-flex items-center rounded-full border border-tactile bg-active px-3 py-1 text-xs font-medium text-ink shadow-tactile-sm"
+						>
+							{t.parameters.targetPrefix}: {t.toneProfiles[targetTone]}
+						</span>
 						<span
 							aria-hidden="true"
-							className="inline-block h-1.5 w-1.5 rounded-full bg-accent"
+							className={`inline-block h-2 w-2 rounded-full ${
+								isToneOffTone ? "bg-accent" : "bg-icon"
+							}`}
 						/>
-						{t.parameters.targetPrefix}: {t.toneProfiles[targetTone]}
-					</span>
+					</div>
 				</div>
 
 				<div className="mt-3 flex flex-col gap-1">
@@ -462,13 +485,13 @@ export function ParametersPanel() {
 							<div className="flex flex-wrap items-baseline justify-between gap-2">
 								<p
 									data-testid="tone-alignment-verdict"
-									className="text-xl font-bold text-ink"
+									className="text-base font-semibold tracking-tight text-ink-secondary"
 								>
 									{formatToneAlignmentVerdict(toneAlignment, uiLanguage)}
 								</p>
 								<span
 									data-testid="tone-detected-voice"
-									className="text-xs font-semibold text-ink-secondary"
+									className="text-xs font-medium text-ink-secondary"
 								>
 									{formatDetectedToneVoice(
 										toneAlignment.dominantProfile,
@@ -479,7 +502,7 @@ export function ParametersPanel() {
 							</div>
 							<p
 								data-testid="tone-alignment-driver"
-								className="text-xs text-ink-secondary"
+								className="text-xs font-normal text-ink-muted"
 							>
 								{formatToneDriver(toneAlignment.driver, uiLanguage)}
 							</p>
@@ -488,11 +511,11 @@ export function ParametersPanel() {
 						<>
 							<p
 								data-testid="tone-alignment-verdict"
-								className="text-xl font-bold text-ink"
+								className="text-base font-semibold text-ink-secondary"
 							>
 								—
 							</p>
-							<p className="text-xs text-ink-secondary">
+							<p className="text-xs font-normal text-ink-muted">
 								{isAnalyzingTone
 									? t.parameters.analyzing
 									: t.parameters.tonePlaceholder}
@@ -515,20 +538,22 @@ export function ParametersPanel() {
 							<div
 								key={profile}
 								data-testid={`tone-profile-slot-${profile.toLowerCase()}`}
-								className={`flex flex-col rounded-lg border px-3 py-2 ${
+								className={`flex flex-col rounded-[12px] border px-3 py-2 transition-all ${
 									isSelected
-										? "border-accent bg-accent-soft"
+										? "border-tactile bg-active shadow-tactile-sm"
 										: "border-line bg-tone-slot"
 								}`}
 							>
 								<span
-									className={`text-xs font-semibold ${
-										isSelected ? "text-accent-ink" : "text-ink-secondary"
+									className={`text-xs ${
+										isSelected
+											? "font-semibold text-ink"
+											: "font-medium text-ink-secondary"
 									}`}
 								>
 									{t.toneProfiles[profile]}
 								</span>
-								<span className="mt-0.5 text-xs font-medium text-ink-muted">
+								<span className="mt-0.5 text-xs font-normal text-ink-muted">
 									{profilePercent}
 								</span>
 							</div>

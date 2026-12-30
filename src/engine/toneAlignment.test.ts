@@ -88,6 +88,37 @@ describe("calibrateToneVoice", () => {
 		expect(result.dominantProfile).toBe("Sales");
 		expect(result.verdict).toBe("Matches");
 	});
+	it("does not trigger a Technical cue on automotive 'sürücü' while still matching hardware/IT driver phrases", () => {
+		const neutralRaw = {
+			Casual: 0.25,
+			Corporate: 0.25,
+			Sales: 0.25,
+			Technical: 0.25,
+		};
+		const baseline = calibrateToneVoice(
+			neutralRaw,
+			"Yeni nesil kokpit tasarımı.",
+			"tr",
+		);
+		const automotiveDriver = calibrateToneVoice(
+			neutralRaw,
+			"Sürücü odaklı bir kokpit ve üst düzey yalıtım karşılıyor.",
+			"tr",
+		);
+		expect(automotiveDriver.baseLogits.Technical).toBeCloseTo(
+			baseline.baseLogits.Technical,
+			6,
+		);
+
+		const hardwareDriver = calibrateToneVoice(
+			neutralRaw,
+			"Özel dinamik sürücü ve aygıt sürücüsü ile düşük gecikme.",
+			"tr",
+		);
+		expect(hardwareDriver.baseLogits.Technical).toBeGreaterThan(
+			baseline.baseLogits.Technical,
+		);
+	});
 });
 
 describe("evaluateToneAlignment", () => {
