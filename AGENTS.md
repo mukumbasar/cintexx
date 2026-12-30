@@ -1,4 +1,4 @@
-# Project: cintexx (`analyze-text`)
+# Project: cintexx
 
 Real-time copywriting and tone diagnostics web app supporting **English (`en`)** and **Turkish (`tr`)** copy inputs alongside a bilingual **EN / TR** interface (documentation remains in English). Deterministic heuristics run in pure TypeScript; ML classifications run off the main thread in Web Workers.
 
