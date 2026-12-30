@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	analyzeSpamDeterministic,
@@ -34,6 +35,8 @@ function resetStore() {
 		toneVoiceResult: null,
 		toneVoiceAnalyzedText: null,
 		isAnalyzingToneVoice: false,
+		hoveredHighlightMetric: null,
+		pinnedHighlightMetric: null,
 	});
 	localStorage.clear();
 }
@@ -47,8 +50,18 @@ describe("ParametersPanel (Ego Ratio)", () => {
 		cleanup();
 	});
 
-	it("renders placeholder state for Ego Ratio when copy is empty", () => {
+	it("renders placeholder state for Ego Ratio when copy is empty and updates Target Tone Profile from the top bar", async () => {
+		const user = userEvent.setup();
 		render(<ParametersPanel />);
+
+		const select = screen.getByRole("combobox", {
+			name: "Target Tone Profile",
+		});
+		expect(select).toHaveValue("Casual");
+		await user.selectOptions(select, "Technical");
+		expect(select).toHaveValue("Technical");
+		expect(useAppStore.getState().targetTone).toBe("Technical");
+		expect(localStorage.getItem("analyze-text:target-tone")).toBe("Technical");
 
 		const egoCard = screen.getByTestId("metric-card-ego-ratio");
 		expect(egoCard).toHaveTextContent("Ego Ratio");
@@ -391,6 +404,82 @@ describe("ParametersPanel (Sensory & Concrete)", () => {
 		expect(
 			screen.getByTestId("metric-card-sensory-concrete"),
 		).toHaveTextContent("0 anchors · 0 buzzwords");
+	});
+});
+
+describe("ParametersPanel (Readability)", () => {
+	beforeEach(() => {
+		resetStore();
+	});
+
+	afterEach(() => {
+		cleanup();
+	});
+
+	it("renders placeholder state for Readability and positions it before ML-based metric cards", () => {
+		render(<ParametersPanel />);
+
+		const card = screen.getByTestId("metric-card-readability");
+		expect(card).toHaveTextContent("Readability");
+		expect(card).toHaveTextContent("—");
+		expect(card).toHaveTextContent("Awaiting analysis");
+
+		const metricIds = Array.from(
+			screen.getByTestId("metrics-grid").children,
+		).map((el) => el.getAttribute("data-testid"));
+		const readabilityIndex = metricIds.indexOf("metric-card-readability");
+		const spamIndex = metricIds.indexOf("metric-card-spam");
+		const bvsIndex = metricIds.indexOf("metric-card-benefit-vs-spec");
+		const hookIndex = metricIds.indexOf("metric-card-opening-hook");
+		expect(readabilityIndex).toBeGreaterThan(-1);
+		expect(readabilityIndex).toBeLessThan(spamIndex);
+		expect(readabilityIndex).toBeLessThan(bvsIndex);
+		expect(readabilityIndex).toBeLessThan(hookIndex);
+	});
+
+	it("updates Readability live across Easy, Moderate, and Dense copy in English and Turkish", () => {
+		render(<ParametersPanel />);
+
+		act(() => {
+			useAppStore
+				.getState()
+				.setCopyText(
+					"Keep every sentence crisp. Cut filler words quickly. Help readers scan fast.",
+				);
+		});
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			"Easy",
+		);
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			"Avg 4 words · 0 long sentences",
+		);
+
+		act(() => {
+			useAppStore
+				.getState()
+				.setCopyText(
+					"Because cross-functional stakeholders across regional finance, procurement, compliance, and security departments maintain separate spreadsheet trackers for every quarterly vendor renewal, leadership frequently discovers redundant software licenses weeks after automatic billing cycles have already renewed.",
+				);
+		});
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			"Dense",
+		);
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			/Avg \d+ words · 1 long sentence$/,
+		);
+
+		act(() => {
+			useAppStore.getState().setUiLanguage("tr");
+		});
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			"Okunabilirlik",
+		);
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			"Yoğun",
+		);
+		expect(screen.getByTestId("metric-card-readability")).toHaveTextContent(
+			/Ort\. \d+ kelime · 1 uzun cümle/,
+		);
 	});
 });
 

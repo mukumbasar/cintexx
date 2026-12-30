@@ -69,7 +69,7 @@ describe("calibrateToneVoice", () => {
 		expect(b2bSales.dominantProfile).toBe("Sales");
 	});
 
-	it("synthesizes structural 7-metric signals so warm DTC consumer sales copy still detects Sales", () => {
+	it("synthesizes structural 8-metric signals so warm DTC consumer sales copy still detects Sales", () => {
 		const warmConsumerVoice = calibrateToneVoice(
 			{ Casual: 0.26, Corporate: 0.24, Sales: 0.23, Technical: 0.27 },
 			"Tired of waking up stiff? Sleep deeper with organic cotton and start your 30-night trial today.",
@@ -80,6 +80,7 @@ describe("calibrateToneVoice", () => {
 			authority: "Strong",
 			passiveVoice: "Active",
 			sensoryConcrete: "Concrete",
+			readability: "Easy",
 			spam: "Clean",
 			benefitVsSpec: "Benefit-led",
 			openingHook: "Pain",
@@ -95,6 +96,7 @@ describe("evaluateToneAlignment", () => {
 		authority: "Strong",
 		passiveVoice: "Active",
 		sensoryConcrete: "Concrete",
+		readability: "Easy",
 		spam: "Clean",
 		benefitVsSpec: "Benefit-led",
 		openingHook: "Promise",
@@ -105,6 +107,7 @@ describe("evaluateToneAlignment", () => {
 		authority: "Strong",
 		passiveVoice: "Active",
 		sensoryConcrete: "Concrete",
+		readability: "Moderate",
 		spam: "Clean",
 		benefitVsSpec: "Spec-heavy",
 		openingHook: "Flat intro",
@@ -187,6 +190,7 @@ describe("evaluateToneAlignment", () => {
 			authority: "Moderate",
 			passiveVoice: "Active",
 			sensoryConcrete: "Neutral",
+			readability: "Easy",
 			spam: "Clean",
 			benefitVsSpec: "No claims",
 			openingHook: "Flat intro",
@@ -195,5 +199,52 @@ describe("evaluateToneAlignment", () => {
 		const result = evaluateToneAlignment("Casual", casualVoice, casualMetrics);
 		expect(result.verdict).toBe("Matches");
 		expect(result.alignmentScore).toBeGreaterThanOrEqual(70);
+	});
+
+	it("weights Readability differently across Target Tone Profiles (penalizing Dense much more on Casual/Sales than Technical)", () => {
+		const neutralVoice = calibrateToneVoice({
+			Casual: 0.25,
+			Corporate: 0.25,
+			Sales: 0.25,
+			Technical: 0.25,
+		});
+
+		const baseMetrics: ToneMetricVerdicts = {
+			egoRatio: "Balanced",
+			authority: "Strong",
+			passiveVoice: "Active",
+			sensoryConcrete: "Concrete",
+			readability: "Easy",
+			spam: "Clean",
+			benefitVsSpec: "Balanced",
+			openingHook: "Promise",
+		};
+		const denseMetrics: ToneMetricVerdicts = {
+			...baseMetrics,
+			readability: "Dense",
+		};
+
+		const casualDrop =
+			evaluateToneAlignment("Casual", neutralVoice, baseMetrics).metricsScore -
+			evaluateToneAlignment("Casual", neutralVoice, denseMetrics).metricsScore;
+		const salesDrop =
+			evaluateToneAlignment("Sales", neutralVoice, baseMetrics).metricsScore -
+			evaluateToneAlignment("Sales", neutralVoice, denseMetrics).metricsScore;
+		const corporateDrop =
+			evaluateToneAlignment("Corporate", neutralVoice, baseMetrics)
+				.metricsScore -
+			evaluateToneAlignment("Corporate", neutralVoice, denseMetrics)
+				.metricsScore;
+		const technicalDrop =
+			evaluateToneAlignment("Technical", neutralVoice, baseMetrics)
+				.metricsScore -
+			evaluateToneAlignment("Technical", neutralVoice, denseMetrics)
+				.metricsScore;
+
+		// Distinct readability penalty across profiles: Casual > Sales > Corporate > Technical
+		expect(casualDrop).toBeGreaterThan(salesDrop);
+		expect(salesDrop).toBeGreaterThan(corporateDrop);
+		expect(corporateDrop).toBeGreaterThan(technicalDrop);
+		expect(technicalDrop).toBeGreaterThan(0);
 	});
 });

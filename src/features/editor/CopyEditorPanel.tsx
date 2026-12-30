@@ -1,14 +1,17 @@
 import type { Editor, JSONContent } from "@tiptap/core";
+import {
+	closeHistory,
+	isHistoryTransaction,
+	undoDepth,
+	undoNoScroll,
+} from "@tiptap/pm/history";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-	type ChangeEvent,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+	buildEditorHighlightSegments,
+	type FlattenedHighlightSegment,
+} from "../../engine/editorHighlights";
 import { estimateReadingTime } from "../../engine/readingTime";
 import { detectLanguage } from "../../engine/textHelpers";
 import { debounce } from "../../services/debounce";
@@ -23,21 +26,72 @@ import {
 	formatDetectedLanguageTooltip,
 	formatDropError,
 	formatReadingTimeDisplay,
+	formatUndoTooltip,
 	formatWordCountTooltip,
 	getUiTranslations,
 } from "../../services/i18n";
-import {
-	TARGET_TONE_PROFILES,
-	type TargetToneProfile,
-} from "../../services/preferences";
 import { useAppStore } from "../../store/useAppStore";
+import {
+	DiagnosticHighlightsExtension,
+	dispatchDiagnosticHighlights,
+	findHighlightSegmentIdAtPos,
+	getHighlightSegmentById,
+} from "./diagnosticHighlightsExtension";
+import { HighlightTooltip, type TooltipAnchorRect } from "./HighlightTooltip";
+
+export const MAX_EDITOR_UNDO_STEPS = 3;
+
+interface ActiveTooltipState {
+	readonly segmentId: string;
+	readonly anchorRect: TooltipAnchorRect;
+}
+
+const KEYBOARD_NAV_KEYS: ReadonlySet<string> = new Set([
+	"ArrowLeft",
+	"ArrowRight",
+	"ArrowUp",
+	"ArrowDown",
+	"Home",
+	"End",
+]);
+
+function findHighlightElement(target: EventTarget | null): HTMLElement | null {
+	if (!(target instanceof Element)) {
+		return null;
+	}
+	const match = target.closest("[data-highlight-id]");
+	return match instanceof HTMLElement ? match : null;
+}
+
+function readAnchorRect(element: HTMLElement): TooltipAnchorRect {
+	const rect = element.getBoundingClientRect();
+	return {
+		top: rect.top,
+		bottom: rect.bottom,
+		left: rect.left,
+		width: rect.width,
+	};
+}
 
 export function CopyEditorPanel() {
 	const copyText = useAppStore((state) => state.copyText);
-	const targetTone = useAppStore((state) => state.targetTone);
-	const setTargetTone = useAppStore((state) => state.setTargetTone);
 	const setCopyContent = useAppStore((state) => state.setCopyContent);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
+	const hoveredHighlightMetric = useAppStore(
+		(state) => state.hoveredHighlightMetric,
+	);
+	const pinnedHighlightMetric = useAppStore(
+		(state) => state.pinnedHighlightMetric,
+	);
+	const openingHookResult = useAppStore((state) => state.openingHookResult);
+	const openingHookAnalyzedText = useAppStore(
+		(state) => state.openingHookAnalyzedText,
+	);
+	const freshOpeningHookVerdict =
+		openingHookResult !== null && openingHookAnalyzedText === copyText
+			? openingHookResult.verdict
+			: null;
+	const activeSpotlightMetric = hoveredHighlightMetric ?? pinnedHighlightMetric;
 	const t = getUiTranslations(uiLanguage);
 
 	const initialEditorContent = useMemo<JSONContent | string>(() => {
@@ -71,8 +125,31 @@ export function CopyEditorPanel() {
 	const [dropErrorCode, setDropErrorCode] = useState<
 		FileValidationErrorCode | "read-failed" | null
 	>(null);
+	const [tooltipTarget, setTooltipTarget] = useState<ActiveTooltipState | null>(
+		null,
+	);
+	const [remainingUndoSteps, setRemainingUndoSteps] = useState(0);
 
 	const editorRef = useRef<Editor | null>(null);
+	const highlightSegmentsRef = useRef<readonly FlattenedHighlightSegment[]>([]);
+	const activeSpotlightMetricRef = useRef(activeSpotlightMetric);
+	activeSpotlightMetricRef.current = activeSpotlightMetric;
+	const keyboardNavActiveRef = useRef(false);
+	const undoUsedSinceEditRef = useRef(0);
+	const isRunningUndoRef = useRef(false);
+
+	const syncUndoSteps = useCallback((activeEditor: Editor) => {
+		if (activeEditor.isDestroyed) {
+			setRemainingUndoSteps(0);
+			return;
+		}
+		const depth = undoDepth(activeEditor.state);
+		const available = Math.max(
+			0,
+			Math.min(depth, MAX_EDITOR_UNDO_STEPS - undoUsedSinceEditRef.current),
+		);
+		setRemainingUndoSteps(available);
+	}, []);
 
 	const debouncedSetCopyContent = useMemo(
 		() =>
@@ -125,6 +202,7 @@ export function CopyEditorPanel() {
 						return;
 					}
 					const doc = plainTextToTipTapDoc(rawText);
+					activeEditor.view.dispatch(closeHistory(activeEditor.state.tr));
 					activeEditor.commands.setContent(doc, { emitUpdate: true });
 				})
 				.catch(() => {
@@ -137,7 +215,10 @@ export function CopyEditorPanel() {
 	);
 
 	const editor = useEditor({
-		extensions: [StarterKit],
+		extensions: [
+			StarterKit.configure({ link: { openOnClick: false } }),
+			DiagnosticHighlightsExtension,
+		],
 		content: initialEditorContent,
 		editorProps: {
 			attributes: {
@@ -169,6 +250,7 @@ export function CopyEditorPanel() {
 		onCreate: ({ editor: createdEditor }) => {
 			const plainText = createdEditor.getText({ blockSeparator: "\n\n" });
 			setIsEmpty(plainText.length === 0);
+			syncUndoSteps(createdEditor);
 			if (
 				plainText.length > 0 &&
 				useAppStore.getState().copyText.length === 0
@@ -176,11 +258,47 @@ export function CopyEditorPanel() {
 				setCopyContent(plainText, createdEditor.getJSON());
 			}
 		},
-		onUpdate: ({ editor: activeEditor }) => {
+		onUpdate: ({ editor: activeEditor, transaction }) => {
 			const plainText = activeEditor.getText({ blockSeparator: "\n\n" });
 			setIsEmpty(plainText.length === 0);
 			setDropErrorCode(null);
+			if (!isRunningUndoRef.current && !isHistoryTransaction(transaction)) {
+				undoUsedSinceEditRef.current = 0;
+			}
+			syncUndoSteps(activeEditor);
 			debouncedSetCopyContent(plainText, activeEditor.getJSON());
+		},
+		onSelectionUpdate: ({ editor: activeEditor }) => {
+			if (!keyboardNavActiveRef.current) {
+				return;
+			}
+			keyboardNavActiveRef.current = false;
+
+			if (!activeEditor.state.selection.empty) {
+				setTooltipTarget(null);
+				return;
+			}
+
+			const segmentId = findHighlightSegmentIdAtPos(
+				activeEditor.state,
+				activeEditor.state.selection.from,
+			);
+			if (segmentId === null) {
+				setTooltipTarget(null);
+				return;
+			}
+
+			const span = activeEditor.view.dom.querySelector(
+				`[data-highlight-id="${segmentId}"]`,
+			);
+			if (span instanceof HTMLElement) {
+				setTooltipTarget({
+					segmentId,
+					anchorRect: readAnchorRect(span),
+				});
+			} else {
+				setTooltipTarget(null);
+			}
 		},
 	});
 
@@ -192,9 +310,209 @@ export function CopyEditorPanel() {
 		}
 	}, [editor, t.editor.ariaLabel]);
 
-	const handleToneChange = (event: ChangeEvent<HTMLSelectElement>) => {
-		setTargetTone(event.target.value as TargetToneProfile);
-	};
+	// Recompute deterministic inline highlights on mount and on the ~250 ms
+	// deterministic/editor update cycle without waiting for the ML worker.
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) {
+			highlightSegmentsRef.current = [];
+			return;
+		}
+		// Track copyText so updates fire on the ~250 ms deterministic cycle.
+		void copyText;
+		const plainText = editor.getText({ blockSeparator: "\n\n" });
+		const nextSegments = buildEditorHighlightSegments(
+			editor.state.doc,
+			plainText,
+			undefined,
+			freshOpeningHookVerdict,
+		);
+		highlightSegmentsRef.current = nextSegments;
+		dispatchDiagnosticHighlights(
+			editor,
+			nextSegments,
+			activeSpotlightMetricRef.current,
+		);
+		setTooltipTarget((current) => {
+			if (current === null) {
+				return null;
+			}
+			return getHighlightSegmentById(editor.state, current.segmentId) !== null
+				? current
+				: null;
+		});
+	}, [editor, copyText, freshOpeningHookVerdict]);
+
+	// Update spotlight styling immediately on card hover/click without re-running analysis.
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) {
+			return;
+		}
+		dispatchDiagnosticHighlights(
+			editor,
+			highlightSegmentsRef.current,
+			activeSpotlightMetric,
+		);
+		setTooltipTarget((current) => {
+			if (current === null) {
+				return null;
+			}
+			return getHighlightSegmentById(editor.state, current.segmentId) !== null
+				? current
+				: null;
+		});
+	}, [editor, activeSpotlightMetric]);
+
+	// Delegated hover & keyboard focus listeners on ProseMirror's root DOM element.
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) {
+			return;
+		}
+		const dom = editor.view.dom;
+
+		const handleMouseOver = (event: MouseEvent) => {
+			const highlightEl = findHighlightElement(event.target);
+			if (highlightEl === null) {
+				return;
+			}
+			const segmentId = highlightEl.getAttribute("data-highlight-id");
+			if (segmentId === null) {
+				return;
+			}
+			setTooltipTarget({
+				segmentId,
+				anchorRect: readAnchorRect(highlightEl),
+			});
+		};
+
+		const handleMouseOut = (event: MouseEvent) => {
+			const fromEl = findHighlightElement(event.target);
+			if (fromEl === null) {
+				return;
+			}
+			const toEl = findHighlightElement(event.relatedTarget);
+			if (
+				toEl !== null &&
+				toEl.getAttribute("data-highlight-id") ===
+					fromEl.getAttribute("data-highlight-id")
+			) {
+				return;
+			}
+			setTooltipTarget(null);
+		};
+
+		const handleFocusCapture = (event: FocusEvent) => {
+			const highlightEl = findHighlightElement(event.target);
+			if (highlightEl === null) {
+				return;
+			}
+			const segmentId = highlightEl.getAttribute("data-highlight-id");
+			if (segmentId === null) {
+				return;
+			}
+			setTooltipTarget({
+				segmentId,
+				anchorRect: readAnchorRect(highlightEl),
+			});
+		};
+
+		const handleBlurCapture = (event: FocusEvent) => {
+			const fromEl = findHighlightElement(event.target);
+			const toEl = findHighlightElement(event.relatedTarget);
+			if (
+				fromEl !== null &&
+				toEl !== null &&
+				toEl.getAttribute("data-highlight-id") ===
+					fromEl.getAttribute("data-highlight-id")
+			) {
+				return;
+			}
+			setTooltipTarget(null);
+		};
+
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				setTooltipTarget(null);
+				return;
+			}
+			if (KEYBOARD_NAV_KEYS.has(event.key)) {
+				keyboardNavActiveRef.current = true;
+			}
+		};
+
+		dom.addEventListener("mouseover", handleMouseOver);
+		dom.addEventListener("mouseout", handleMouseOut);
+		dom.addEventListener("focus", handleFocusCapture, true);
+		dom.addEventListener("blur", handleBlurCapture, true);
+		dom.addEventListener("keydown", handleKeyDown);
+
+		return () => {
+			dom.removeEventListener("mouseover", handleMouseOver);
+			dom.removeEventListener("mouseout", handleMouseOut);
+			dom.removeEventListener("focus", handleFocusCapture, true);
+			dom.removeEventListener("blur", handleBlurCapture, true);
+			dom.removeEventListener("keydown", handleKeyDown);
+		};
+	}, [editor]);
+
+	const activeTooltipSegment =
+		tooltipTarget !== null && editor && !editor.isDestroyed
+			? getHighlightSegmentById(editor.state, tooltipTarget.segmentId)
+			: null;
+
+	const handleClearAll = useCallback(() => {
+		const activeEditor = editorRef.current;
+		if (!activeEditor || activeEditor.isDestroyed || isEmpty) {
+			return;
+		}
+		debouncedSetCopyContent.cancel();
+		activeEditor.view.dispatch(closeHistory(activeEditor.state.tr));
+		undoUsedSinceEditRef.current = 0;
+		activeEditor.commands.clearContent(true);
+		debouncedSetCopyContent.cancel();
+		setIsEmpty(true);
+		setDropErrorCode(null);
+		setTooltipTarget(null);
+		setCopyContent("", null);
+		syncUndoSteps(activeEditor);
+	}, [debouncedSetCopyContent, isEmpty, setCopyContent, syncUndoSteps]);
+
+	const handleUndo = useCallback(() => {
+		const activeEditor = editorRef.current;
+		if (!activeEditor || activeEditor.isDestroyed || remainingUndoSteps <= 0) {
+			return;
+		}
+		debouncedSetCopyContent.cancel();
+		isRunningUndoRef.current = true;
+		let didUndo = false;
+		try {
+			didUndo = undoNoScroll(activeEditor.state, (tr) => {
+				activeEditor.view.dispatch(tr);
+			});
+		} finally {
+			isRunningUndoRef.current = false;
+		}
+		debouncedSetCopyContent.cancel();
+
+		if (didUndo) {
+			undoUsedSinceEditRef.current = Math.min(
+				MAX_EDITOR_UNDO_STEPS,
+				undoUsedSinceEditRef.current + 1,
+			);
+			const restoredText = activeEditor.getText({ blockSeparator: "\n\n" });
+			setIsEmpty(restoredText.length === 0);
+			setTooltipTarget(null);
+			setCopyContent(
+				restoredText,
+				restoredText.length > 0 ? activeEditor.getJSON() : null,
+			);
+		}
+		syncUndoSteps(activeEditor);
+	}, [
+		debouncedSetCopyContent,
+		remainingUndoSteps,
+		setCopyContent,
+		syncUndoSteps,
+	]);
 
 	const dropError =
 		dropErrorCode !== null ? formatDropError(dropErrorCode, uiLanguage) : null;
@@ -202,7 +520,7 @@ export function CopyEditorPanel() {
 	return (
 		<section
 			aria-label={t.editor.ariaLabel}
-			className="flex min-h-0 flex-col border-b border-line-strong bg-editor lg:h-full lg:overflow-hidden lg:border-r lg:border-b-0"
+			className="flex h-[28rem] min-h-0 flex-col overflow-hidden rounded-xl border border-line-strong bg-editor lg:h-[max(40rem,calc(100vh-12rem))]"
 		>
 			<div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-subtle px-4 py-3 sm:px-5">
 				<div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
@@ -242,26 +560,37 @@ export function CopyEditorPanel() {
 					</div>
 				</div>
 
-				<div className="flex items-center gap-2">
-					<label
-						htmlFor="target-tone-profile"
-						className="text-xs font-medium text-ink-muted sm:text-sm"
+				<div className="flex items-center gap-1.5">
+					<button
+						type="button"
+						data-testid="editor-undo-button"
+						aria-label={t.editor.undoAriaLabel}
+						title={formatUndoTooltip(remainingUndoSteps, uiLanguage)}
+						disabled={remainingUndoSteps <= 0}
+						onClick={handleUndo}
+						className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
 					>
-						{t.editor.targetToneLabel}
-					</label>
-					<select
-						id="target-tone-profile"
-						aria-label={t.editor.targetToneAriaLabel}
-						value={targetTone}
-						onChange={handleToneChange}
-						className="rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-ring sm:text-sm"
+						<span>{t.editor.undoButton}</span>
+						{remainingUndoSteps > 0 ? (
+							<span
+								data-testid="editor-undo-count"
+								className="rounded-full bg-badge px-1.5 py-0 text-[10px] font-bold text-on-badge"
+							>
+								{remainingUndoSteps}
+							</span>
+						) : null}
+					</button>
+
+					<button
+						type="button"
+						data-testid="editor-clear-button"
+						aria-label={t.editor.clearAriaLabel}
+						disabled={isEmpty}
+						onClick={handleClearAll}
+						className="inline-flex cursor-pointer items-center rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
 					>
-						{TARGET_TONE_PROFILES.map((profile) => (
-							<option key={profile} value={profile}>
-								{t.toneProfiles[profile]}
-							</option>
-						))}
-					</select>
+						{t.editor.clearButton}
+					</button>
 				</div>
 			</div>
 
@@ -283,7 +612,8 @@ export function CopyEditorPanel() {
 
 			<div
 				data-testid="copy-editor-scroll-container"
-				className={`tiptap-copy-editor relative flex h-[22rem] min-h-0 flex-col overflow-y-auto transition-colors lg:h-auto lg:flex-1 ${
+				onScroll={() => setTooltipTarget(null)}
+				className={`tiptap-copy-editor relative flex min-h-0 flex-1 flex-col overflow-y-auto transition-colors ${
 					isDraggingFile
 						? "bg-accent-soft ring-2 ring-inset ring-accent"
 						: "bg-editor"
@@ -299,6 +629,15 @@ export function CopyEditorPanel() {
 				) : null}
 
 				<EditorContent editor={editor} className="flex flex-1 flex-col" />
+
+				{activeTooltipSegment !== null && tooltipTarget !== null ? (
+					<HighlightTooltip
+						segment={activeTooltipSegment}
+						anchorRect={tooltipTarget.anchorRect}
+						uiLanguage={uiLanguage}
+						spotlightMetric={activeSpotlightMetric}
+					/>
+				) : null}
 			</div>
 		</section>
 	);

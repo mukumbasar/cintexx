@@ -9,9 +9,12 @@ import {
 } from "./openingHook";
 
 describe("prepareOpeningHook (Adaptive Opener Window)", () => {
-	it("returns null for empty or whitespace-only copy", () => {
+	it("returns null for empty, whitespace-only, or ultra-short (< 3 words) fragments", () => {
 		expect(prepareOpeningHook("")).toBeNull();
 		expect(prepareOpeningHook("   \n\n\t  ")).toBeNull();
+		expect(prepareOpeningHook("tyeyeye")).toBeNull();
+		expect(prepareOpeningHook("kokpmmkm")).toBeNull();
+		expect(prepareOpeningHook("tyeyeye kokpmmkm")).toBeNull();
 	});
 
 	it("selects 1 sentence when totalSentences is 1", () => {
@@ -40,6 +43,9 @@ describe("prepareOpeningHook (Adaptive Opener Window)", () => {
 		expect(prepared?.text).toContain("chasing missing receipts.");
 		expect(prepared?.text).toContain("monthly close across departments.");
 		expect(prepared?.text).not.toContain("Here is how");
+		expect(copy.slice(prepared?.start ?? 0, prepared?.end ?? 0)).toBe(
+			"Every Friday afternoon, your finance team wastes four hours chasing missing receipts. One delayed approval stalls the entire monthly close across departments.",
+		);
 	});
 
 	it("expands to 3 sentences when first 2 sentences total fewer than 15 words", () => {
@@ -192,6 +198,20 @@ describe("scoreOpeningHook", () => {
 			"en",
 		);
 		expect(fallback.verdict).toBe("Flat intro");
+
+		// Multi-word gibberish with zero deterministic cues and noisy ~44% Promise NLI fluke -> Flat intro via pure-NLI gate
+		const gibberishPrepared = prepareOpeningHook(
+			"tyeyeye kokpmmkm blorpx qwrty",
+		);
+		if (gibberishPrepared === null) {
+			throw new Error("Expected gibberishPrepared");
+		}
+		const gibberishResult = scoreOpeningHook(
+			gibberishPrepared,
+			{ pain: 0.08, promise: 0.62, flat: 0.28 },
+			"en",
+		);
+		expect(gibberishResult.verdict).toBe("Flat intro");
 	});
 
 	it("handles NaN/non-finite NLI scores and empty results safely", () => {

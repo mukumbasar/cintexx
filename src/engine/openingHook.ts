@@ -20,6 +20,7 @@ export const OPENING_HOOK_METRIC_LABEL = "Opening Hook";
 export const OPENING_HOOK_DEFAULT_SENTENCES = 2;
 export const OPENING_HOOK_EXPANDED_SENTENCES = 3;
 export const OPENING_HOOK_MIN_TWO_SENTENCE_WORDS = 15;
+export const OPENING_HOOK_MIN_WORDS = 3;
 export const OPENING_HOOK_MAX_CHARS = 500;
 export const OPENING_HOOK_LRU_CACHE_MAX_ENTRIES = 300;
 export const OPENING_HOOK_CACHE_KEY_PREFIX = "hook:";
@@ -46,12 +47,17 @@ export const OPENING_HOOK_FLAT_CUE_WEIGHT = 1.05;
 export const OPENING_HOOK_MAX_CUE_CONTRIBUTION = 3;
 
 /**
- * WASM fallback thresholds: if `Pain` or `Promise` wins with calibrated
- * confidence below `0.42` or top-vs-runner-up margin below `0.08`, fall back
- * conservatively to `Flat intro`.
+ * WASM fallback thresholds:
+ * - With supporting deterministic Pain/Promise cues: fall back conservatively
+ *   to `Flat intro` if calibrated confidence < `0.42` or margin < `0.08`.
+ * - With zero supporting cues (pure NLI): apply stricter cutoffs (`0.55`
+ *   confidence and `0.14` margin) so noisy low-confidence gibberish or neutral
+ *   fragments do not leak into `Pain`/`Promise`.
  */
 export const OPENING_HOOK_MIN_CONFIDENCE = 0.42;
 export const OPENING_HOOK_MIN_MARGIN = 0.08;
+export const OPENING_HOOK_PURE_NLI_MIN_CONFIDENCE = 0.55;
+export const OPENING_HOOK_PURE_NLI_MIN_MARGIN = 0.14;
 
 export type OpeningHookVerdict = "Pain" | "Promise" | "Flat intro";
 
@@ -61,6 +67,8 @@ export interface PreparedOpeningHook {
 	readonly openerSentenceCount: number;
 	readonly totalSentences: number;
 	readonly wordCount: number;
+	readonly start: number;
+	readonly end: number;
 }
 
 export interface OpeningHookMlScores {
@@ -379,12 +387,20 @@ export function prepareOpeningHook(text: string): PreparedOpeningHook | null {
 		}
 	}
 
-	const rawOpener = sentences
-		.slice(0, openerSentenceCount)
-		.map((span) => span.text)
-		.join(" ");
+	const openerSentences = sentences.slice(0, openerSentenceCount);
+	const firstSentence = openerSentences[0];
+	const lastSentence = openerSentences[openerSentences.length - 1];
+	const start = firstSentence?.start ?? 0;
+	const end = lastSentence?.end ?? start;
+
+	const rawOpener = openerSentences.map((span) => span.text).join(" ");
 	const normalized = normalizeAndCapOpener(rawOpener);
 	if (normalized.length === 0) {
+		return null;
+	}
+
+	const wordCount = tokenizeWords(normalized).length;
+	if (wordCount < OPENING_HOOK_MIN_WORDS) {
 		return null;
 	}
 
@@ -393,7 +409,9 @@ export function prepareOpeningHook(text: string): PreparedOpeningHook | null {
 		cacheKey: buildOpeningHookCacheKey(normalized),
 		openerSentenceCount,
 		totalSentences,
-		wordCount: tokenizeWords(normalized).length,
+		wordCount,
+		start,
+		end,
 	};
 }
 
@@ -476,6 +494,10 @@ export function scoreOpeningHook(
 	mlScores: OpeningHookMlScores,
 	language?: SupportedLanguage,
 ): OpeningHookResult {
+	if (prepared.wordCount < OPENING_HOOK_MIN_WORDS) {
+		return createEmptyOpeningHookResult();
+	}
+
 	const cues = analyzeOpeningHookDeterministic(prepared.text, language);
 
 	const mlPain = clampUnitInterval(mlScores.pain);
@@ -526,10 +548,19 @@ export function scoreOpeningHook(
 	const second = candidates[1] ?? { verdict: "Flat intro" as const, score: 0 };
 	const margin = Math.max(0, top.score - second.score);
 
+	const hasSupportingHookCue =
+		(top.verdict === "Pain" && cues.painHits > 0) ||
+		(top.verdict === "Promise" && cues.promiseHits > 0);
+	const minConfidence = hasSupportingHookCue
+		? OPENING_HOOK_MIN_CONFIDENCE
+		: OPENING_HOOK_PURE_NLI_MIN_CONFIDENCE;
+	const minMargin = hasSupportingHookCue
+		? OPENING_HOOK_MIN_MARGIN
+		: OPENING_HOOK_PURE_NLI_MIN_MARGIN;
+
 	const fellBackToFlat =
 		top.verdict !== "Flat intro" &&
-		(top.score < OPENING_HOOK_MIN_CONFIDENCE ||
-			margin < OPENING_HOOK_MIN_MARGIN);
+		(top.score < minConfidence || margin < minMargin);
 
 	const finalVerdict: OpeningHookVerdict = fellBackToFlat
 		? "Flat intro"

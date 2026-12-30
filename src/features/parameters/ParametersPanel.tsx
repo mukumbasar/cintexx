@@ -1,12 +1,20 @@
-import { useMemo } from "react";
+import { type ChangeEvent, useMemo } from "react";
 import { AUTHORITY_METRIC_ID, analyzeAuthority } from "../../engine/authority";
 import { BENEFIT_VS_SPEC_METRIC_ID } from "../../engine/benefitVsSpec";
+import {
+	type HighlightMetricId,
+	isHighlightableMetricId,
+} from "../../engine/editorHighlights";
 import { analyzeEgoRatio, EGO_METRIC_ID } from "../../engine/egoRatio";
 import { OPENING_HOOK_METRIC_ID } from "../../engine/openingHook";
 import {
 	analyzePassiveVoice,
 	PASSIVE_VOICE_METRIC_ID,
 } from "../../engine/passiveVoice";
+import {
+	analyzeReadability,
+	READABILITY_METRIC_ID,
+} from "../../engine/readability";
 import {
 	analyzeSensoryConcrete,
 	SENSORY_CONCRETE_METRIC_ID,
@@ -26,6 +34,7 @@ import {
 	formatEgoStat,
 	formatOpeningHookStatLocalized,
 	formatPassiveStat,
+	formatReadabilityStat,
 	formatSensoryStat,
 	formatSpamStat,
 	formatToneAlignmentVerdict,
@@ -33,7 +42,10 @@ import {
 	formatToneProfilePercent,
 	getUiTranslations,
 } from "../../services/i18n";
-import { TARGET_TONE_PROFILES } from "../../services/preferences";
+import {
+	TARGET_TONE_PROFILES,
+	type TargetToneProfile,
+} from "../../services/preferences";
 import { useAppStore } from "../../store/useAppStore";
 
 interface CopyMetricDescriptor {
@@ -46,6 +58,7 @@ export const COPY_METRICS: readonly CopyMetricDescriptor[] = [
 	{ id: "authority", label: "Authority" },
 	{ id: "passive-voice", label: "Passive Voice" },
 	{ id: "sensory-concrete", label: "Sensory & Concrete" },
+	{ id: "readability", label: "Readability" },
 	{ id: "spam", label: "Spam" },
 	{ id: "benefit-vs-spec", label: "Benefit vs. Spec" },
 	{ id: "opening-hook", label: "Opening Hook" },
@@ -54,6 +67,7 @@ export const COPY_METRICS: readonly CopyMetricDescriptor[] = [
 export function ParametersPanel() {
 	const copyText = useAppStore((state) => state.copyText);
 	const targetTone = useAppStore((state) => state.targetTone);
+	const setTargetTone = useAppStore((state) => state.setTargetTone);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
 	const spamResult = useAppStore((state) => state.spamResult);
 	const spamAnalyzedText = useAppStore((state) => state.spamAnalyzedText);
@@ -79,6 +93,19 @@ export function ParametersPanel() {
 	const isAnalyzingToneVoice = useAppStore(
 		(state) => state.isAnalyzingToneVoice,
 	);
+	const hoveredHighlightMetric = useAppStore(
+		(state) => state.hoveredHighlightMetric,
+	);
+	const pinnedHighlightMetric = useAppStore(
+		(state) => state.pinnedHighlightMetric,
+	);
+	const setHoveredHighlightMetric = useAppStore(
+		(state) => state.setHoveredHighlightMetric,
+	);
+	const togglePinnedHighlightMetric = useAppStore(
+		(state) => state.togglePinnedHighlightMetric,
+	);
+	const activeSpotlightMetric = hoveredHighlightMetric ?? pinnedHighlightMetric;
 
 	const t = getUiTranslations(uiLanguage);
 	const hasCopy = copyText.trim().length > 0;
@@ -100,6 +127,10 @@ export function ParametersPanel() {
 	);
 	const sensoryConcrete = useMemo(
 		() => (hasCopy ? analyzeSensoryConcrete(copyText, detectedLanguage) : null),
+		[copyText, detectedLanguage, hasCopy],
+	);
+	const readability = useMemo(
+		() => (hasCopy ? analyzeReadability(copyText, detectedLanguage) : null),
 		[copyText, detectedLanguage, hasCopy],
 	);
 	const deterministicSpam = useMemo(
@@ -143,6 +174,7 @@ export function ParametersPanel() {
 			authority === null ||
 			passiveVoice === null ||
 			sensoryConcrete === null ||
+			readability === null ||
 			spamResult === null ||
 			benefitVsSpecResult === null ||
 			openingHookResult === null ||
@@ -155,6 +187,7 @@ export function ParametersPanel() {
 			authority: authority.verdict,
 			passiveVoice: passiveVoice.verdict,
 			sensoryConcrete: sensoryConcrete.verdict,
+			readability: readability.verdict,
 			spam: spamResult.verdict,
 			benefitVsSpec: benefitVsSpecResult.verdict,
 			openingHook: openingHookResult.verdict,
@@ -169,6 +202,7 @@ export function ParametersPanel() {
 		authority,
 		passiveVoice,
 		sensoryConcrete,
+		readability,
 		spamResult,
 		benefitVsSpecResult,
 		openingHookResult,
@@ -176,11 +210,37 @@ export function ParametersPanel() {
 		targetTone,
 	]);
 
+	const handleToneChange = (event: ChangeEvent<HTMLSelectElement>) => {
+		setTargetTone(event.target.value as TargetToneProfile);
+	};
+
 	return (
 		<section
 			aria-label={t.parameters.sectionAriaLabel}
-			className="flex min-h-0 flex-col justify-between gap-5 bg-page p-4 sm:p-5 lg:h-full lg:overflow-y-auto"
+			className="flex min-h-0 flex-col gap-5 bg-page lg:sticky lg:top-6"
 		>
+			<div className="flex w-1/2 min-w-[13.5rem] max-w-full items-center justify-between gap-2.5 rounded-xl border border-line-strong bg-subtle px-3.5 py-2 sm:w-1/4">
+				<label
+					htmlFor="target-tone-profile"
+					className="whitespace-nowrap text-xs font-semibold tracking-wide text-ink sm:text-sm"
+				>
+					{t.editor.targetToneLabel}
+				</label>
+				<select
+					id="target-tone-profile"
+					aria-label={t.editor.targetToneAriaLabel}
+					value={targetTone}
+					onChange={handleToneChange}
+					className="rounded-lg border border-line-strong bg-panel px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-accent focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent-ring sm:text-sm"
+				>
+					{TARGET_TONE_PROFILES.map((profile) => (
+						<option key={profile} value={profile}>
+							{t.toneProfiles[profile]}
+						</option>
+					))}
+				</select>
+			</div>
+
 			<div className="flex flex-col gap-3">
 				<div className="flex items-center justify-between">
 					<h2 className="text-xs font-semibold tracking-wider text-ink-muted uppercase">
@@ -227,6 +287,13 @@ export function ParametersPanel() {
 							verdict = t.verdicts.sensory[sensoryConcrete.verdict];
 							stat = formatSensoryStat(sensoryConcrete, uiLanguage);
 							highlightAttention = sensoryConcrete.verdict === "Too abstract";
+						} else if (
+							metric.id === READABILITY_METRIC_ID &&
+							readability !== null
+						) {
+							verdict = t.verdicts.readability[readability.verdict];
+							stat = formatReadabilityStat(readability, uiLanguage);
+							highlightAttention = readability.verdict === "Dense";
 						} else if (metric.id === SPAM_METRIC_ID && activeSpam !== null) {
 							verdict = t.verdicts.spam[activeSpam.verdict];
 							stat =
@@ -262,16 +329,84 @@ export function ParametersPanel() {
 							}
 						}
 
+						const isHighlightable = isHighlightableMetricId(metric.id);
+						const highlightMetricId: HighlightMetricId | null = isHighlightable
+							? metric.id
+							: null;
+						const isPinned =
+							highlightMetricId !== null &&
+							pinnedHighlightMetric === highlightMetricId;
+						const isSpotlighted =
+							highlightMetricId !== null &&
+							activeSpotlightMetric === highlightMetricId;
+
+						const cardBorderClass = isSpotlighted
+							? "border-accent ring-1 ring-accent"
+							: highlightAttention
+								? "border-accent"
+								: "border-line";
+
+						if (highlightMetricId !== null) {
+							return (
+								<article
+									key={metric.id}
+									data-testid={`metric-card-${metric.id}`}
+									data-spotlight-active={isSpotlighted ? "true" : "false"}
+									data-spotlight-pinned={isPinned ? "true" : "false"}
+									className={`flex min-h-[5.5rem] flex-col rounded-lg border bg-panel transition-colors hover:border-line-strong ${cardBorderClass}`}
+								>
+									<button
+										type="button"
+										aria-pressed={isPinned}
+										title={t.highlights.spotlightActionHint}
+										onMouseEnter={() =>
+											setHoveredHighlightMetric(highlightMetricId)
+										}
+										onMouseLeave={() => setHoveredHighlightMetric(null)}
+										onFocus={() => setHoveredHighlightMetric(highlightMetricId)}
+										onBlur={() => setHoveredHighlightMetric(null)}
+										onClick={() =>
+											togglePinnedHighlightMetric(highlightMetricId)
+										}
+										className="flex h-full w-full cursor-pointer flex-col justify-between rounded-lg p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
+									>
+										<div className="flex items-center justify-between gap-2">
+											<span className="text-base font-bold tracking-tight text-ink">
+												{t.parameters.metricLabels[metric.id]}
+											</span>
+											<div className="flex items-center gap-1.5">
+												{isPinned ? (
+													<span className="rounded-full bg-badge px-1.5 py-0.5 text-[10px] font-semibold text-on-badge">
+														{t.highlights.spotlightPinnedLabel}
+													</span>
+												) : null}
+												{highlightAttention ? (
+													<span
+														aria-hidden="true"
+														className="inline-block h-2 w-2 rounded-full bg-accent"
+													/>
+												) : null}
+											</div>
+										</div>
+										<div className="mt-2 flex flex-col">
+											<p className="text-sm font-semibold text-ink-secondary">
+												{verdict}
+											</p>
+											<p className="text-xs text-ink-muted">{stat}</p>
+										</div>
+									</button>
+								</article>
+							);
+						}
+
 						return (
 							<article
 								key={metric.id}
 								data-testid={`metric-card-${metric.id}`}
-								className={`flex min-h-[5.5rem] flex-col justify-between rounded-lg border bg-panel p-3.5 ${
-									highlightAttention ? "border-accent" : "border-line"
-								}`}
+								className={`flex min-h-[5.5rem] flex-col justify-between rounded-lg border bg-panel p-3.5 ${cardBorderClass}`}
 							>
 								<div className="flex items-center justify-between gap-2">
-									<h3 className="text-xs font-semibold tracking-wide text-ink-secondary">
+									<h3 className="text-base font-bold tracking-tight text-ink">
 										{t.parameters.metricLabels[metric.id]}
 									</h3>
 									{highlightAttention ? (
@@ -282,7 +417,9 @@ export function ParametersPanel() {
 									) : null}
 								</div>
 								<div className="mt-2 flex flex-col">
-									<p className="text-base font-bold text-ink">{verdict}</p>
+									<p className="text-sm font-semibold text-ink-secondary">
+										{verdict}
+									</p>
 									<p className="text-xs text-ink-muted">{stat}</p>
 								</div>
 							</article>
@@ -294,7 +431,7 @@ export function ParametersPanel() {
 			<section
 				aria-label={t.parameters.toneSectionAriaLabel}
 				data-testid="tone-alignment-panel"
-				className="mt-auto w-full rounded-xl border-2 border-line-tone bg-tone p-4 sm:p-5"
+				className="w-full rounded-xl border-2 border-line-tone bg-tone p-4 sm:p-5"
 			>
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex items-center gap-2">

@@ -39,11 +39,19 @@ export const SPAM_DETERMINISTIC_RISK_MIN_TRIGGERS = 2;
 export const SPAM_ALL_CAPS_MIN_WORD_LENGTH = 5;
 export const SPAM_ALL_CAPS_MIN_CONSECUTIVE_WORDS = 2;
 
+/** Minimum consecutive identical words (ignoring 1-char tokens) to flag word-flooding spam. */
+export const SPAM_WORD_REPETITION_MIN_RUN = 3;
+
+/** Minimum consecutive identical characters inside a single word (e.g., "hemennnnn"). */
+export const SPAM_REPEATED_CHAR_MIN_RUN = 4;
+
 export type SpamVerdict = "Clean" | "Caution" | "Spam risk";
 export type SpamTriggerKind =
 	| "all-caps"
 	| "excessive-punctuation"
-	| "spam-phrase";
+	| "spam-phrase"
+	| "word-repetition"
+	| "gibberish-spam";
 
 export interface SpamMatch extends DiagnosticMatch {
 	readonly kind: SpamTriggerKind;
@@ -162,8 +170,51 @@ const UPPERCASE_LETTER_REGEX = /\p{Lu}/gu;
 const LOWERCASE_LETTER_REGEX = /\p{Ll}/u;
 const NON_LETTER_OR_APOSTROPHE_REGEX = /[^\p{L}]/u;
 const PHRASE_GAP_REGEX = /^(?:[ \t]+|[ \t]*\r?\n[ \t]*)$/u;
+const REPETITION_GAP_REGEX = /^(?:[ \t]+|[ \t]*[,;][ \t]*|[ \t]*\r?\n[ \t]*)$/u;
 const HYPHEN_OR_SPACE_GAP_REGEX =
 	/^(?:[ \t]+|[ \t]*[-–][ \t]*|[ \t]*\r?\n[ \t]*)$/u;
+
+/** QWERTY / TR-Q key coordinates for dictionary-free keyboard-mash detection. */
+const KEYBOARD_KEY_POSITIONS: ReadonlyMap<
+	string,
+	{ readonly row: number; readonly col: number }
+> = new Map([
+	// Top row
+	["q", { row: 0, col: 0 }],
+	["w", { row: 0, col: 1 }],
+	["e", { row: 0, col: 2 }],
+	["r", { row: 0, col: 3 }],
+	["t", { row: 0, col: 4 }],
+	["y", { row: 0, col: 5 }],
+	["u", { row: 0, col: 6 }],
+	["ı", { row: 0, col: 7 }],
+	["i", { row: 0, col: 7 }],
+	["o", { row: 0, col: 8 }],
+	["p", { row: 0, col: 9 }],
+	["ğ", { row: 0, col: 10 }],
+	["ü", { row: 0, col: 11 }],
+	// Home row
+	["a", { row: 1, col: 0 }],
+	["s", { row: 1, col: 1 }],
+	["d", { row: 1, col: 2 }],
+	["f", { row: 1, col: 3 }],
+	["g", { row: 1, col: 4 }],
+	["h", { row: 1, col: 5 }],
+	["j", { row: 1, col: 6 }],
+	["k", { row: 1, col: 7 }],
+	["l", { row: 1, col: 8 }],
+	["ş", { row: 1, col: 9 }],
+	// Bottom row
+	["z", { row: 2, col: 0 }],
+	["x", { row: 2, col: 1 }],
+	["c", { row: 2, col: 2 }],
+	["v", { row: 2, col: 3 }],
+	["b", { row: 2, col: 4 }],
+	["n", { row: 2, col: 5 }],
+	["m", { row: 2, col: 6 }],
+	["ö", { row: 2, col: 7 }],
+	["ç", { row: 2, col: 8 }],
+]);
 
 /** Percent-containing spam phrases matched with Unicode boundaries (since `%` is outside word tokens). */
 const EN_PERCENT_SPAM_REGEX =
@@ -507,10 +558,281 @@ function collectAllCapsMatches(
 	return matches;
 }
 
+function hasExcessiveCharRun(normalized: string): boolean {
+	if (normalized.length < SPAM_REPEATED_CHAR_MIN_RUN) {
+		return false;
+	}
+	let run = 1;
+	for (let i = 1; i < normalized.length; i += 1) {
+		if (normalized[i] === normalized[i - 1]) {
+			run += 1;
+			if (run >= SPAM_REPEATED_CHAR_MIN_RUN) {
+				return true;
+			}
+		} else {
+			run = 1;
+		}
+	}
+	return false;
+}
+
+/**
+ * Detects glued/stuffed substring repetition inside a single word (`>= 9` chars)
+ * without regex backtracking:
+ * - Any 4–12 char chunk repeated immediately back-to-back (e.g., `anlayınanlayın`)
+ * - Any 3-char chunk appearing >= 3 non-overlapping times (e.g., `asdasdasd`, `qweqweqwe`)
+ * Leaves natural 6–8 char reduplicated words (`berber`, `bülbül`, `murmur`, `couscous`) untouched.
+ */
+function hasRepeatedInternalChunk(normalized: string): boolean {
+	const len = normalized.length;
+	if (len < 9) {
+		return false;
+	}
+
+	const maxChunk = Math.min(12, Math.floor(len / 2));
+	for (let chunkLen = 4; chunkLen <= maxChunk; chunkLen += 1) {
+		for (let i = 0; i <= len - chunkLen * 2; i += 1) {
+			const chunk = normalized.slice(i, i + chunkLen);
+			if (normalized.startsWith(chunk, i + chunkLen)) {
+				return true;
+			}
+		}
+	}
+
+	for (let i = 0; i <= len - 9; i += 1) {
+		const tri = normalized.slice(i, i + 3);
+		let count = 1;
+		let searchPos = i + 3;
+		while (searchPos <= len - 3) {
+			const nextIdx = normalized.indexOf(tri, searchPos);
+			if (nextIdx < 0) {
+				break;
+			}
+			count += 1;
+			if (count >= 3) {
+				return true;
+			}
+			searchPos = nextIdx + 3;
+		}
+	}
+
+	return false;
+}
+
+type KeyboardMashStrength = "none" | "weak" | "strong";
+
+/**
+ * Dictionary-free keyboard-mash detector using QWERTY/TR-Q `(row, col)` coordinates:
+ * requires single-row letters, low unique-letter diversity, and >= 75% adjacent
+ * horizontal key transitions (`|colA - colB| <= 2`).
+ */
+function classifyKeyboardMash(normalized: string): KeyboardMashStrength {
+	const len = normalized.length;
+	if (len < 5) {
+		return "none";
+	}
+
+	const firstPos = KEYBOARD_KEY_POSITIONS.get(normalized[0] ?? "");
+	if (firstPos === undefined) {
+		return "none";
+	}
+
+	const uniqueChars = new Set<string>([normalized[0] ?? ""]);
+	let prevCol = firstPos.col;
+	let adjacentPairs = 0;
+
+	for (let i = 1; i < len; i += 1) {
+		const ch = normalized[i] ?? "";
+		const pos = KEYBOARD_KEY_POSITIONS.get(ch);
+		if (pos === undefined || pos.row !== firstPos.row) {
+			return "none";
+		}
+		uniqueChars.add(ch);
+		if (Math.abs(pos.col - prevCol) <= 2) {
+			adjacentPairs += 1;
+		}
+		prevCol = pos.col;
+	}
+
+	const uniqueCount = uniqueChars.size;
+	if (uniqueCount < 2 || uniqueCount > 4) {
+		return "none";
+	}
+
+	const adjacencyRatio = adjacentPairs / (len - 1);
+	if (adjacencyRatio < 0.75) {
+		return "none";
+	}
+
+	const repetitionRatio = len / uniqueCount;
+	if (len >= 7 && repetitionRatio >= 2.0) {
+		return "strong";
+	}
+	if (
+		len === 6 &&
+		uniqueCount <= 3 &&
+		adjacencyRatio === 1 &&
+		firstPos.row === 1
+	) {
+		return "strong";
+	}
+	if (repetitionRatio >= 1.6) {
+		return "weak";
+	}
+
+	return "none";
+}
+
+function collectWordRepetitionMatches(
+	text: string,
+	tokens: readonly WordToken[],
+	language: SupportedLanguage,
+): SpamMatch[] {
+	const matches: SpamMatch[] = [];
+	let i = 0;
+
+	while (i < tokens.length) {
+		const token = tokens[i];
+		if (
+			token === undefined ||
+			token.text.length < 2 ||
+			NON_LETTER_OR_APOSTROPHE_REGEX.test(token.text)
+		) {
+			i += 1;
+			continue;
+		}
+
+		const normalized = normalizeCase(token.text, language);
+		let endIndex = i;
+
+		while (endIndex + 1 < tokens.length) {
+			const curr = tokens[endIndex];
+			const next = tokens[endIndex + 1];
+			if (
+				curr === undefined ||
+				next === undefined ||
+				NON_LETTER_OR_APOSTROPHE_REGEX.test(next.text)
+			) {
+				break;
+			}
+			if (!REPETITION_GAP_REGEX.test(text.slice(curr.end, next.start))) {
+				break;
+			}
+			if (normalizeCase(next.text, language) !== normalized) {
+				break;
+			}
+			endIndex += 1;
+		}
+
+		const runLength = endIndex - i + 1;
+		if (runLength >= SPAM_WORD_REPETITION_MIN_RUN) {
+			const endToken = tokens[endIndex];
+			if (endToken !== undefined) {
+				matches.push({
+					start: token.start,
+					end: endToken.end,
+					text: text.slice(token.start, endToken.end),
+					metricId: SPAM_METRIC_ID,
+					metricLabel: SPAM_METRIC_LABEL,
+					reason: "Repeated word flooding reduces trust and readability",
+					kind: "word-repetition",
+				});
+			}
+		}
+
+		i = endIndex + 1;
+	}
+
+	return matches;
+}
+
+function classifyGibberishToken(
+	token: WordToken,
+	language: SupportedLanguage,
+): KeyboardMashStrength {
+	if (
+		token.text.length < 4 ||
+		NON_LETTER_OR_APOSTROPHE_REGEX.test(token.text)
+	) {
+		return "none";
+	}
+	const normalized = normalizeCase(token.text, language);
+	if (hasExcessiveCharRun(normalized) || hasRepeatedInternalChunk(normalized)) {
+		return "strong";
+	}
+	return classifyKeyboardMash(normalized);
+}
+
+function collectGibberishMatches(
+	text: string,
+	tokens: readonly WordToken[],
+	language: SupportedLanguage,
+): SpamMatch[] {
+	const matches: SpamMatch[] = [];
+	let i = 0;
+
+	while (i < tokens.length) {
+		const token = tokens[i];
+		if (token === undefined) {
+			break;
+		}
+
+		const strength = classifyGibberishToken(token, language);
+		if (strength === "none") {
+			i += 1;
+			continue;
+		}
+
+		let endIndex = i;
+		let hasStrong = strength === "strong";
+
+		while (endIndex + 1 < tokens.length) {
+			const curr = tokens[endIndex];
+			const next = tokens[endIndex + 1];
+			if (curr === undefined || next === undefined) {
+				break;
+			}
+			if (!REPETITION_GAP_REGEX.test(text.slice(curr.end, next.start))) {
+				break;
+			}
+			const nextStrength = classifyGibberishToken(next, language);
+			if (nextStrength === "none") {
+				break;
+			}
+			if (nextStrength === "strong") {
+				hasStrong = true;
+			}
+			endIndex += 1;
+		}
+
+		const runCount = endIndex - i + 1;
+		if (hasStrong || runCount >= 2) {
+			const endToken = tokens[endIndex];
+			if (endToken !== undefined) {
+				matches.push({
+					start: token.start,
+					end: endToken.end,
+					text: text.slice(token.start, endToken.end),
+					metricId: SPAM_METRIC_ID,
+					metricLabel: SPAM_METRIC_LABEL,
+					reason: "Key-mash or repetitive character stuffing looks like spam",
+					kind: "gibberish-spam",
+				});
+			}
+		}
+
+		i = endIndex + 1;
+	}
+
+	return matches;
+}
+
 function deduplicateOverlappingMatches(
 	phraseMatches: readonly SpamMatch[],
 	punctuationMatches: readonly SpamMatch[],
 	allCapsMatches: readonly SpamMatch[],
+	wordRepetitionMatches: readonly SpamMatch[],
+	gibberishMatches: readonly SpamMatch[],
 ): SpamMatch[] {
 	const accepted: SpamMatch[] = [];
 
@@ -531,6 +853,12 @@ function deduplicateOverlappingMatches(
 		tryAdd(match);
 	}
 	for (const match of allCapsMatches) {
+		tryAdd(match);
+	}
+	for (const match of wordRepetitionMatches) {
+		tryAdd(match);
+	}
+	for (const match of gibberishMatches) {
 		tryAdd(match);
 	}
 
@@ -600,11 +928,19 @@ export function analyzeSpamDeterministic(
 	);
 	const punctuationMatches = collectExcessivePunctuationMatches(text);
 	const allCapsMatches = collectAllCapsMatches(text, tokens);
+	const wordRepetitionMatches = collectWordRepetitionMatches(
+		text,
+		tokens,
+		language,
+	);
+	const gibberishMatches = collectGibberishMatches(text, tokens, language);
 
 	const matches = deduplicateOverlappingMatches(
 		phraseMatches,
 		punctuationMatches,
 		allCapsMatches,
+		wordRepetitionMatches,
+		gibberishMatches,
 	);
 	const triggerCount = matches.length;
 

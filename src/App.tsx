@@ -95,10 +95,10 @@ function App() {
 	}
 
 	return (
-		<div className="flex min-h-screen flex-col bg-page text-ink lg:h-screen lg:overflow-hidden">
+		<div className="flex min-h-screen flex-col bg-page text-ink">
 			<Header />
 
-			<main className="mx-auto grid w-full max-w-[1600px] min-h-0 flex-1 grid-cols-1 lg:grid-cols-2 lg:overflow-hidden">
+			<main className="my-auto grid w-full grid-cols-1 gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start lg:gap-8 lg:px-12 lg:py-6">
 				<CopyEditorPanel />
 				<ParametersPanel />
 			</main>

@@ -3,6 +3,7 @@ import type {
 	BenefitVsSpecResult,
 	BenefitVsSpecVerdict,
 } from "../engine/benefitVsSpec";
+import type { HighlightReasonKey } from "../engine/editorHighlights";
 import type { EgoRatioResult, EgoVerdict } from "../engine/egoRatio";
 import type {
 	OpeningHookResult,
@@ -12,6 +13,10 @@ import type {
 	PassiveVoiceResult,
 	PassiveVoiceVerdict,
 } from "../engine/passiveVoice";
+import type {
+	ReadabilityResult,
+	ReadabilityVerdict,
+} from "../engine/readability";
 import type { ReadingTimeResult } from "../engine/readingTime";
 import type {
 	SensoryConcreteResult,
@@ -33,6 +38,7 @@ export type CopyMetricId =
 	| "authority"
 	| "passive-voice"
 	| "sensory-concrete"
+	| "readability"
 	| "spam"
 	| "benefit-vs-spec"
 	| "opening-hook";
@@ -68,6 +74,11 @@ export interface UiTranslations {
 		readonly targetToneAriaLabel: string;
 		readonly placeholder: string;
 		readonly dismissButton: string;
+		readonly undoButton: string;
+		readonly undoAriaLabel: string;
+		readonly undoEmptyTooltip: string;
+		readonly clearButton: string;
+		readonly clearAriaLabel: string;
 		readonly dropErrors: {
 			readonly "unsupported-type": string;
 			readonly "file-too-large": string;
@@ -97,9 +108,17 @@ export interface UiTranslations {
 		readonly authority: Readonly<Record<AuthorityVerdict, string>>;
 		readonly passive: Readonly<Record<PassiveVoiceVerdict, string>>;
 		readonly sensory: Readonly<Record<SensoryConcreteVerdict, string>>;
+		readonly readability: Readonly<Record<ReadabilityVerdict, string>>;
 		readonly spam: Readonly<Record<SpamVerdict, string>>;
 		readonly benefitVsSpec: Readonly<Record<BenefitVsSpecVerdict, string>>;
 		readonly openingHook: Readonly<Record<OpeningHookVerdict, string>>;
+	};
+	readonly highlights: {
+		readonly tooltipAriaLabel: string;
+		readonly lowConfidenceBadge: string;
+		readonly spotlightPinnedLabel: string;
+		readonly spotlightActionHint: string;
+		readonly reasons: Readonly<Record<HighlightReasonKey, string>>;
 	};
 }
 
@@ -137,6 +156,11 @@ const EN_TRANSLATIONS: UiTranslations = {
 		placeholder:
 			"Write or paste English or Turkish copy here, or drop a .txt / .md file (up to 500 KB)...",
 		dismissButton: "Dismiss",
+		undoButton: "Undo",
+		undoAriaLabel: "Undo last edit",
+		undoEmptyTooltip: "Nothing to undo",
+		clearButton: "Clear",
+		clearAriaLabel: "Clear all editor content",
 		dropErrors: {
 			"unsupported-type":
 				"Unsupported file type. Please drop a .txt or .md file.",
@@ -152,7 +176,7 @@ const EN_TRANSLATIONS: UiTranslations = {
 	parameters: {
 		sectionAriaLabel: "Copy diagnostics parameters",
 		heading: "Copy Metrics",
-		countLabel: "7 parameters",
+		countLabel: "8 parameters",
 		awaitingAnalysis: "Awaiting analysis",
 		analyzing: "Analyzing...",
 		metricLabels: {
@@ -160,6 +184,7 @@ const EN_TRANSLATIONS: UiTranslations = {
 			authority: "Authority",
 			"passive-voice": "Passive Voice",
 			"sensory-concrete": "Sensory & Concrete",
+			readability: "Readability",
 			spam: "Spam",
 			"benefit-vs-spec": "Benefit vs. Spec",
 			"opening-hook": "Opening Hook",
@@ -168,7 +193,7 @@ const EN_TRANSLATIONS: UiTranslations = {
 		toneHeading: "Tone Alignment",
 		targetPrefix: "Target",
 		tonePlaceholder:
-			"Tone synthesis across all 7 copy metrics will appear here.",
+			"Tone synthesis across all 8 copy metrics will appear here.",
 	},
 	footer: {
 		disclaimerLabel: "Disclaimer:",
@@ -205,6 +230,11 @@ const EN_TRANSLATIONS: UiTranslations = {
 			"Too abstract": "Too abstract",
 			Neutral: "Neutral",
 		},
+		readability: {
+			Easy: "Easy",
+			Moderate: "Moderate",
+			Dense: "Dense",
+		},
 		spam: {
 			Clean: "Clean",
 			Caution: "Caution",
@@ -220,6 +250,65 @@ const EN_TRANSLATIONS: UiTranslations = {
 			Pain: "Pain",
 			Promise: "Promise",
 			"Flat intro": "Flat intro",
+		},
+	},
+	highlights: {
+		tooltipAriaLabel: "Highlight diagnostic details",
+		lowConfidenceBadge: "Possible",
+		spotlightPinnedLabel: "Pinned",
+		spotlightActionHint: "Hover or click to highlight in editor",
+		reasons: {
+			"ego-sender-singular-pronoun": "Singular sender pronoun (I focus)",
+			"ego-sender-singular-pronoun-opening":
+				"Singular sender pronoun (I focus) in opening (1.5×)",
+			"ego-sender-plural-pronoun": "Plural sender pronoun (We focus)",
+			"ego-sender-plural-pronoun-opening":
+				"Plural sender pronoun (We focus) in opening (1.5×)",
+			"ego-reader-pronoun": "Reader pronoun (You focus)",
+			"ego-reader-pronoun-opening":
+				"Reader pronoun (You focus) in opening (1.5×)",
+			"ego-tr-sender-singular-verb":
+				"Turkish 1st-person singular verb ending (I focus)",
+			"ego-tr-sender-singular-verb-opening":
+				"Turkish 1st-person singular verb ending (I focus) in opening (1.5×)",
+			"ego-tr-sender-plural-verb":
+				"Turkish 1st-person plural verb ending (We focus)",
+			"ego-tr-sender-plural-verb-opening":
+				"Turkish 1st-person plural verb ending (We focus) in opening (1.5×)",
+			"ego-tr-reader-verb": "Turkish 2nd-person ending (reader focus)",
+			"ego-tr-reader-verb-opening":
+				"Turkish 2nd-person ending (reader focus) in opening (1.5×)",
+			"authority-qualifier": "Qualifier softens certainty",
+			"authority-tentative-framing": "Tentative phrasing weakens conviction",
+			"authority-softener": "Softening phrase reduces authority",
+			"authority-tr-negative-possibility":
+				"Negative possibility (-mAyAbilir) softens certainty",
+			"authority-tr-possibility-interrogative":
+				"Possible hedge (interrogative -(y)Abilir)",
+			"authority-tr-possibility":
+				"Possible hedge (-(y)Abilir may express ability or possibility)",
+			"passive-voice-en": "Passive voice construction obscures the actor",
+			"passive-voice-tr": "Turkish passive verb suffix obscures the actor",
+			"sensory-anchor-currency": "Concrete currency anchor",
+			"sensory-anchor-percentage": "Concrete percentage anchor",
+			"sensory-anchor-timeframe": "Concrete timeframe anchor",
+			"sensory-anchor-metric": "Concrete metric / unit anchor",
+			"sensory-anchor-number": "Concrete numeric anchor",
+			"sensory-buzzword": "Vague corporate buzzword weakens concreteness",
+			"readability-long-sentence":
+				"Long sentence slows readability (consider splitting)",
+			"spam-phrase": "Promotional spam trigger phrase",
+			"spam-excessive-punctuation": "Excessive punctuation increases spam risk",
+			"spam-all-caps": "ALL CAPS shouting reduces trust and deliverability",
+			"spam-word-repetition":
+				"Repeated word flooding reduces trust and readability",
+			"spam-gibberish":
+				"Key-mash or repetitive character stuffing looks like spam",
+			"opening-hook-pain": "Opening hook leads with a clear pain point",
+			"opening-hook-promise": "Opening hook leads with a compelling promise",
+			"opening-hook-flat":
+				"Flat opening — consider leading with a clearer pain or promise",
+			"opening-hook-pending": "Opening window evaluated for hook strength",
 		},
 	},
 };
@@ -258,6 +347,11 @@ const TR_TRANSLATIONS: UiTranslations = {
 		placeholder:
 			"İngilizce veya Türkçe metninizi buraya yazın ya da yapıştırın, veya bir .txt / .md dosyası bırakın (en fazla 500 KB)...",
 		dismissButton: "Kapat",
+		undoButton: "Geri Al",
+		undoAriaLabel: "Son değişikliği geri al",
+		undoEmptyTooltip: "Geri alınacak değişiklik yok",
+		clearButton: "Temizle",
+		clearAriaLabel: "Tüm editör içeriğini temizle",
 		dropErrors: {
 			"unsupported-type":
 				"Desteklenmeyen dosya türü. Lütfen bir .txt veya .md dosyası bırakın.",
@@ -273,7 +367,7 @@ const TR_TRANSLATIONS: UiTranslations = {
 	parameters: {
 		sectionAriaLabel: "Metin analiz parametreleri",
 		heading: "Metin Metrikleri",
-		countLabel: "7 parametre",
+		countLabel: "8 parametre",
 		awaitingAnalysis: "Analiz bekleniyor",
 		analyzing: "Analiz ediliyor...",
 		metricLabels: {
@@ -281,6 +375,7 @@ const TR_TRANSLATIONS: UiTranslations = {
 			authority: "Otorite",
 			"passive-voice": "Edilgen Çatı",
 			"sensory-concrete": "Somutluk",
+			readability: "Okunabilirlik",
 			spam: "Spam",
 			"benefit-vs-spec": "Fayda / Özellik",
 			"opening-hook": "Açılış Kancası",
@@ -289,7 +384,7 @@ const TR_TRANSLATIONS: UiTranslations = {
 		toneHeading: "Ton Uyumu",
 		targetPrefix: "Hedef",
 		tonePlaceholder:
-			"7 metin metriğinin tamamından elde edilen ton sentezi burada görünecektir.",
+			"8 metin metriğinin tamamından elde edilen ton sentezi burada görünecektir.",
 	},
 	footer: {
 		disclaimerLabel: "Sorumluluk Reddi:",
@@ -326,6 +421,11 @@ const TR_TRANSLATIONS: UiTranslations = {
 			"Too abstract": "Fazla soyut",
 			Neutral: "Nötr",
 		},
+		readability: {
+			Easy: "Kolay",
+			Moderate: "Orta",
+			Dense: "Yoğun",
+		},
 		spam: {
 			Clean: "Temiz",
 			Caution: "Dikkat",
@@ -341,6 +441,64 @@ const TR_TRANSLATIONS: UiTranslations = {
 			Pain: "Sorun",
 			Promise: "Vaat",
 			"Flat intro": "Düz giriş",
+		},
+	},
+	highlights: {
+		tooltipAriaLabel: "Vurgu analiz ayrıntıları",
+		lowConfidenceBadge: "Olası",
+		spotlightPinnedLabel: "Sabitlendi",
+		spotlightActionHint: "Editörde vurgulamak için üzerine gelin veya tıklayın",
+		reasons: {
+			"ego-sender-singular-pronoun": "Tekil gönderen zamiri (Ben odağı)",
+			"ego-sender-singular-pronoun-opening":
+				"Açılışta tekil gönderen zamiri (Ben odağı, 1,5×)",
+			"ego-sender-plural-pronoun": "Çoğul gönderen zamiri (Biz odağı)",
+			"ego-sender-plural-pronoun-opening":
+				"Açılışta çoğul gönderen zamiri (Biz odağı, 1,5×)",
+			"ego-reader-pronoun": "Okur zamiri (Siz odağı)",
+			"ego-reader-pronoun-opening": "Açılışta okur zamiri (Siz odağı, 1,5×)",
+			"ego-tr-sender-singular-verb": "1. tekil şahıs fiil eki (Ben odağı)",
+			"ego-tr-sender-singular-verb-opening":
+				"Açılışta 1. tekil şahıs fiil eki (Ben odağı, 1,5×)",
+			"ego-tr-sender-plural-verb": "1. çoğul şahıs fiil eki (Biz odağı)",
+			"ego-tr-sender-plural-verb-opening":
+				"Açılışta 1. çoğul şahıs fiil eki (Biz odağı, 1,5×)",
+			"ego-tr-reader-verb": "2. şahıs fiil eki (okur odağı)",
+			"ego-tr-reader-verb-opening":
+				"Açılışta 2. şahıs fiil eki (okur odağı, 1,5×)",
+			"authority-qualifier": "Niteleyici kesinliği zayıflatıyor",
+			"authority-tentative-framing": "Çekingen ifade ikna gücünü azaltıyor",
+			"authority-softener": "Yumuşatıcı ifade otoriteyi azaltıyor",
+			"authority-tr-negative-possibility":
+				"Olumsuz olasılık (-mAyAbilir) kesinliği zayıflatıyor",
+			"authority-tr-possibility-interrogative":
+				"Olası zayıflatıcı (soru ekiyle -(y)Abilir)",
+			"authority-tr-possibility":
+				"Olası zayıflatıcı (-(y)Abilir yeterlilik veya olasılık bildirebilir)",
+			"passive-voice-en": "Edilgen yapı eylemi yapanı belirsizleştiriyor",
+			"passive-voice-tr": "Edilgen fiil eki eylemi yapanı belirsizleştiriyor",
+			"sensory-anchor-currency": "Somut para birimi verisi",
+			"sensory-anchor-percentage": "Somut yüzde verisi",
+			"sensory-anchor-timeframe": "Somut zaman dilimi verisi",
+			"sensory-anchor-metric": "Somut ölçü / birim verisi",
+			"sensory-anchor-number": "Somut sayısal veri",
+			"sensory-buzzword": "Belirsiz kurumsal klişe somutluğu zayıflatıyor",
+			"readability-long-sentence":
+				"Uzun cümle okunabilirliği zorlaştırıyor (bölmeyi düşünün)",
+			"spam-phrase": "Promosyonel spam tetikleyici ifade",
+			"spam-excessive-punctuation": "Aşırı noktalama spam riskini artırıyor",
+			"spam-all-caps":
+				"TAMAMI BÜYÜK HARF kullanımı güveni ve teslimatı azaltıyor",
+			"spam-word-repetition":
+				"Ardışık kelime tekrarı güveni ve okunabilirliği azaltıyor",
+			"spam-gibberish":
+				"Klavye karalaması veya yapışık karakter tekrarı spam görünümü veriyor",
+			"opening-hook-pain": "Açılış kancası net bir sorunla başlıyor",
+			"opening-hook-promise": "Açılış kancası güçlü bir vaatle başlıyor",
+			"opening-hook-flat":
+				"Düz giriş — daha güçlü bir sorun veya vaatle başlamayı düşünün",
+			"opening-hook-pending":
+				"Açılış kancası için değerlendirilen giriş cümleleri",
 		},
 	},
 };
@@ -378,6 +536,20 @@ export function formatWordCountTooltip(
 		return `${wordCount} kelime`;
 	}
 	return `${wordCount} ${wordCount === 1 ? "word" : "words"}`;
+}
+
+export function formatUndoTooltip(
+	remainingSteps: number,
+	uiLanguage: UiLanguage,
+): string {
+	const t = getUiTranslations(uiLanguage);
+	if (remainingSteps <= 0) {
+		return t.editor.undoEmptyTooltip;
+	}
+	if (uiLanguage === "tr") {
+		return `Geri al (${remainingSteps} hak kaldı)`;
+	}
+	return `Undo (${remainingSteps} left)`;
 }
 
 export function formatDetectedLanguageTooltip(
@@ -444,6 +616,16 @@ export function formatSensoryStat(
 		return result.statDisplay;
 	}
 	return `${result.anchorCount} somut veri · ${result.buzzwordCount} klişe`;
+}
+
+export function formatReadabilityStat(
+	result: ReadabilityResult,
+	uiLanguage: UiLanguage,
+): string {
+	if (uiLanguage === "en") {
+		return result.statDisplay;
+	}
+	return `Ort. ${result.roundedAverageWords} kelime · ${result.longSentenceCount} uzun cümle`;
 }
 
 const SPAM_SEVERITY: ReadonlyMap<SpamVerdict, number> = new Map([
@@ -522,6 +704,12 @@ function translateMetricVerdict(
 			return (
 				t.verdicts.sensory[verdict as keyof typeof t.verdicts.sensory] ??
 				verdict
+			);
+		case "readability":
+			return (
+				t.verdicts.readability[
+					verdict as keyof typeof t.verdicts.readability
+				] ?? verdict
 			);
 		case "spam":
 			return (
@@ -615,4 +803,12 @@ export function formatToneProfilePercent(
 	uiLanguage: UiLanguage,
 ): string {
 	return uiLanguage === "tr" ? `%${percent}` : `${percent}%`;
+}
+
+export function formatHighlightReason(
+	reasonKey: HighlightReasonKey,
+	uiLanguage: UiLanguage,
+): string {
+	const t = getUiTranslations(uiLanguage);
+	return t.highlights.reasons[reasonKey];
 }

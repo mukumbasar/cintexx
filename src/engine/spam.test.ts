@@ -94,6 +94,56 @@ describe("analyzeSpamDeterministic", () => {
 		expect(consecutive.verdict).toBe("Caution");
 		expect(consecutive.matches[0]?.text).toBe("BIG SALE");
 	});
+
+	it("detects word flooding, glued substring stuffing, character elongation, and keyboard-mash runs", () => {
+		const userReportText =
+			"Yeni altyapınız sayesinde sayfa yükleme süresi %45 azalır ve 2 saniyede açılır. Bu kurulumu 15 dakikada tamamlayabilir ve raporu hemen inceleyebilir misiniz? Karmaşık entegrasyon sorunları tek bir komutla çözülebilir ve 30 günde 1.500 TL tasarruf ama ne tasarruf, öyle böyle değil bu tasarruf aman allahım ne tasarruf, değil öyle böyle değil yani, bilesiniz sayın müşteri, doğru dediklerim, anlayın anlayın anlayınanla yınanlayınanlayınanl ayınanlayın anlayın anlayın anlayın anlayın sağlarsınız. Ücretsiz deneyin, sonuçları görün ve ekibinizle hemen paylaşın. asdasd sadasdasdsad asdsadasdasd, dasda.";
+		const userResult = analyzeSpamDeterministic(userReportText, "tr");
+		expect(userResult.verdict).toBe("Spam risk");
+		expect(userResult.triggerCount).toBeGreaterThanOrEqual(3);
+		expect(userResult.matches.map((m) => m.text)).toEqual(
+			expect.arrayContaining([
+				"yınanlayınanlayınanl",
+				"anlayın anlayın anlayın anlayın",
+				"asdasd sadasdasdsad asdsadasdasd, dasda",
+			]),
+		);
+		for (const match of userResult.matches) {
+			expect(userReportText.slice(match.start, match.end)).toBe(match.text);
+		}
+
+		// Even if semantic ML returns 0.47 (Clean), deterministic triggers win Spam risk
+		const fusedUserResult = combineSpamSignals(userResult, 0.47);
+		expect(fusedUserResult.verdict).toBe("Spam risk");
+		expect(fusedUserResult.statDisplay).toMatch(/^\d+ triggers$/);
+
+		// Standalone keyboard-mash & character elongation patterns
+		for (const spamSample of [
+			"Check this dasdasd now.",
+			"Look at asdadasdasd here.",
+			"Try qweqweqwe today.",
+			"Please jkljkljkl soon.",
+			"Reply hemmmmmen please.",
+			"Click buy buy buy today.",
+		]) {
+			const res = analyzeSpamDeterministic(spamSample);
+			expect(res.triggerCount).toBeGreaterThanOrEqual(1);
+			expect(res.verdict).not.toBe("Clean");
+		}
+	});
+
+	it("avoids false positives on natural EN/TR reduplications and real words with repeated letters", () => {
+		for (const cleanCopy of [
+			"Berber, barbar, bülbül ve kuskus kelimeleri yavaş yavaş, tek tek, öyle böyle yazıldı.",
+			"The murmur of tartar, bonbon, couscous, alfalfa, banana, ananas, and assesses stays clean.",
+			"Hemen hemen tüm ekip sadece saat 14:00'te sade bir özet paylaştı.",
+		]) {
+			const result = analyzeSpamDeterministic(cleanCopy);
+			expect(result.verdict).toBe("Clean");
+			expect(result.triggerCount).toBe(0);
+			expect(result.matches).toEqual([]);
+		}
+	});
 });
 
 describe("prepareSpamMlInput & combineSpamSignals", () => {

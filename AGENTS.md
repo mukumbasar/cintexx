@@ -12,7 +12,7 @@ Real-time copywriting and tone diagnostics web app supporting **English (`en`)**
 
 ## Security & Privacy
 
-- **100% Client-Side Copy Privacy:** Never transmit user copy, metrics, or telemetry over the network (network requests are strictly limited to fetching model/WASM assets). Persist UI preferences only (theme, target tone) in `localStorage`—never user copy.
+- **100% Client-Side Copy Privacy:** Never transmit user copy, metrics, or telemetry over the network (network requests are strictly limited to fetching model/WASM assets). Persist UI preferences (`theme`, `targetTone`, `uiLanguage`) and local editor drafts (`analyze-text:editor-content`, ProseMirror JSON + plain text only—never raw HTML) strictly locally in `localStorage` with `try/catch`-safe reads/writes.
 - **No Raw HTML / XSS:** Never use `dangerouslySetInnerHTML`, `innerHTML`, or `eval`. Validate dropped files (`.txt`/`.md` only, ≤ 500 KB) and insert imported text strictly as plain text—never parsed as raw HTML. Render all tooltip and diagnostic strings as plain text/React nodes.
 - **Safe Text Engine (`src/engine/`):** Use `Set`/`Map` (never plain object indexing) for word/phrase dictionaries to prevent prototype-key collisions (`constructor`, `__proto__`), and write linear-time regexes without nested quantifiers to prevent ReDoS.
 

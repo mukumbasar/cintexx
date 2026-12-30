@@ -52,6 +52,8 @@ function resetStore() {
 		toneVoiceResult: null,
 		toneVoiceAnalyzedText: null,
 		isAnalyzingToneVoice: false,
+		hoveredHighlightMetric: null,
+		pinnedHighlightMetric: null,
 	});
 	localStorage.clear();
 }
@@ -68,8 +70,7 @@ describe("CopyEditorPanel", () => {
 		setNliWorkerClient(null);
 	});
 
-	it("renders Reading Time and Language slots and updates Target Tone Profile in store", async () => {
-		const user = userEvent.setup();
+	it("renders Reading Time and Language slots and updates language detection live", () => {
 		render(<CopyEditorPanel />);
 
 		expect(screen.getByTestId("reading-time-slot")).toHaveTextContent(
@@ -111,16 +112,9 @@ describe("CopyEditorPanel", () => {
 			"—",
 		);
 
-		const select = screen.getByRole("combobox", {
-			name: "Target Tone Profile",
-		});
-		expect(select).toHaveValue("Casual");
-
-		await user.selectOptions(select, "Technical");
-
-		expect(select).toHaveValue("Technical");
-		expect(useAppStore.getState().targetTone).toBe("Technical");
-		expect(localStorage.getItem("analyze-text:target-tone")).toBe("Technical");
+		expect(
+			screen.queryByRole("combobox", { name: "Target Tone Profile" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("imports dropped .txt files strictly as plain text and syncs debounced paragraphs to store", async () => {
@@ -287,5 +281,470 @@ describe("CopyEditorPanel", () => {
 
 		expect(screen.getByRole("alert")).toHaveTextContent("500 KB");
 		expect(useAppStore.getState().copyText).toBe("");
+	});
+
+	it("keeps highlights off by default, renders view-only merged highlights when a metric is active, and shows a localized floating tooltip on hover and focus", async () => {
+		const sampleCopy =
+			"I think you get 100% free synergy while the draft was written.";
+		const initialDoc = plainTextToTipTapDoc(sampleCopy);
+		localStorage.setItem(
+			EDITOR_CONTENT_STORAGE_KEY,
+			JSON.stringify({
+				state: { copyDoc: initialDoc, copyText: sampleCopy },
+				version: 0,
+			}),
+		);
+		await act(async () => {
+			await useAppStore.persist.rehydrate();
+		});
+
+		render(<CopyEditorPanel />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+
+		// Default view: zero highlights rendered when no metric card is hovered or pinned
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+
+		// Pinning Authority renders only Authority spans ("I think" split at overlap "I")
+		act(() => {
+			useAppStore.getState().togglePinnedHighlightMetric("authority");
+		});
+
+		const authoritySpans = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		);
+		expect(authoritySpans.length).toBeGreaterThan(0);
+
+		// No nested highlight spans (flattened into disjoint segments) and zero native title attributes
+		for (const span of authoritySpans) {
+			expect(span.querySelector("[data-highlight-id]")).toBeNull();
+			expect(span.hasAttribute("title")).toBe(false);
+		}
+		expect(authoritySpans.some((span) => span.textContent === "you")).toBe(
+			false,
+		);
+		expect(
+			authoritySpans.some((span) => span.textContent === "was written"),
+		).toBe(false);
+
+		// View-only guarantee: persisted ProseMirror JSON must remain untouched
+		const storedAfterDecorations = JSON.parse(
+			localStorage.getItem(EDITOR_CONTENT_STORAGE_KEY) ?? "{}",
+		) as { state?: { copyDoc?: unknown; copyText?: string } };
+		expect(storedAfterDecorations.state?.copyDoc).toEqual(initialDoc);
+		expect(storedAfterDecorations.state?.copyText).toBe(sampleCopy);
+
+		// Hovering overlapping segment "I" (Authority + Ego Ratio) shows both merged hits
+		const overlapSpan = authoritySpans.find((span) => span.textContent === "I");
+		if (overlapSpan === undefined) {
+			throw new Error("Expected overlapping highlight span for 'I'");
+		}
+
+		fireEvent.mouseOver(overlapSpan);
+		const tooltip = screen.getByTestId("editor-highlight-tooltip");
+		expect(tooltip).toHaveTextContent("Authority");
+		expect(tooltip).toHaveTextContent("Tentative phrasing weakens conviction");
+		expect(tooltip).toHaveTextContent("Ego Ratio");
+		expect(tooltip).toHaveTextContent(
+			"Singular sender pronoun (I focus) in opening (1.5×)",
+		);
+
+		// Toggling UI language EN -> TR translates the open tooltip immediately without re-running analysis
+		act(() => {
+			useAppStore.getState().setUiLanguage("tr");
+		});
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Otorite",
+		);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Çekingen ifade ikna gücünü azaltıyor",
+		);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Ego Oranı",
+		);
+
+		fireEvent.mouseOut(overlapSpan);
+		expect(
+			screen.queryByTestId("editor-highlight-tooltip"),
+		).not.toBeInTheDocument();
+
+		// Switching pin to Spam highlights "100% free"; keyboard focus/blur on "100%" opens/closes tooltip
+		act(() => {
+			useAppStore.getState().togglePinnedHighlightMetric("spam");
+		});
+		const spamSpans = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		);
+		const pctSpan = spamSpans.find((span) => span.textContent === "100%");
+		if (pctSpan === undefined) {
+			throw new Error("Expected overlapping highlight span for '100%'");
+		}
+		fireEvent.focus(pctSpan);
+		const focusTooltip = screen.getByTestId("editor-highlight-tooltip");
+		expect(focusTooltip).toHaveTextContent("Spam");
+		expect(focusTooltip).toHaveTextContent("Somutluk");
+
+		fireEvent.blur(pctSpan);
+		expect(
+			screen.queryByTestId("editor-highlight-tooltip"),
+		).not.toBeInTheDocument();
+	});
+
+	it("renders Turkish low-confidence -(y)Abil authority matches with dashed low-confidence styling when Authority is active", async () => {
+		const trCopy = "Bu araç işinizi hızlandırabilir ve belki yardımcı olur.";
+		localStorage.setItem(
+			EDITOR_CONTENT_STORAGE_KEY,
+			JSON.stringify({
+				state: { copyDoc: plainTextToTipTapDoc(trCopy), copyText: trCopy },
+				version: 0,
+			}),
+		);
+		await act(async () => {
+			await useAppStore.persist.rehydrate();
+		});
+
+		render(<CopyEditorPanel />);
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+
+		// No highlights on load until Authority is hovered or pinned
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+
+		act(() => {
+			useAppStore.getState().togglePinnedHighlightMetric("authority");
+		});
+
+		const lowConfSpan = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).find((span) => span.textContent === "hızlandırabilir");
+		if (lowConfSpan === undefined) {
+			throw new Error("Expected low-confidence highlight span");
+		}
+		expect(lowConfSpan).toHaveAttribute(
+			"data-highlight-variant",
+			"friction-low",
+		);
+
+		const highConfSpan = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).find((span) => span.textContent === "belki");
+		expect(highConfSpan).toBeDefined();
+		expect(highConfSpan).toHaveAttribute(
+			"data-highlight-variant",
+			"friction-high",
+		);
+
+		fireEvent.mouseOver(lowConfSpan);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Possible",
+		);
+	});
+
+	it("renders no highlights by default and strictly ties highlighting to hovering or pinning Steps 3–7 cards", async () => {
+		const user = userEvent.setup();
+		const sampleCopy =
+			"You save $50 in 14 days because maybe the report was written yesterday.";
+		localStorage.setItem(
+			EDITOR_CONTENT_STORAGE_KEY,
+			JSON.stringify({
+				state: {
+					copyDoc: plainTextToTipTapDoc(sampleCopy),
+					copyText: sampleCopy,
+				},
+				version: 0,
+			}),
+		);
+		await act(async () => {
+			await useAppStore.persist.rehydrate();
+		});
+
+		render(<App />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+		const egoCard = screen.getByTestId("metric-card-ego-ratio");
+		const egoButton = egoCard.querySelector("button");
+		const passiveCard = screen.getByTestId("metric-card-passive-voice");
+		const passiveButton = passiveCard.querySelector("button");
+		if (egoButton === null || passiveButton === null) {
+			throw new Error(
+				"Expected spotlight buttons on Ego Ratio and Passive Voice cards",
+			);
+		}
+
+		// Benefit vs. Spec (Step 8) is not a spotlight button, while Opening Hook is
+		expect(
+			screen.getByTestId("metric-card-benefit-vs-spec").querySelector("button"),
+		).toBeNull();
+		expect(
+			screen.getByTestId("metric-card-opening-hook").querySelector("button"),
+		).not.toBeNull();
+
+		// Default view with cached copy: ZERO highlights (including passive voice / authority)
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+
+		// Hovering Ego Ratio card highlights ONLY "You" (structural) and nothing else
+		await user.hover(egoButton);
+		const spansOnHover = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		);
+		expect(spansOnHover).toHaveLength(1);
+		expect(spansOnHover[0]).toHaveTextContent("You");
+		expect(spansOnHover[0]).toHaveAttribute(
+			"data-highlight-variant",
+			"structural",
+		);
+		expect(spansOnHover[0]).toHaveAttribute("data-highlight-spotlight", "true");
+
+		// Unhovering without pinning returns to zero highlights
+		await user.unhover(egoButton);
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+
+		// Clicking pins the spotlight even after moving the mouse away
+		await user.click(egoButton);
+		await user.unhover(egoButton);
+		expect(egoCard).toHaveAttribute("data-spotlight-pinned", "true");
+		expect(
+			Array.from(
+				editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+			).map((span) => span.textContent),
+		).toEqual(["You"]);
+
+		// Hovering Passive Voice while Ego Ratio is pinned previews ONLY Passive Voice
+		await user.hover(passiveButton);
+		const passiveHoverSpans = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		);
+		expect(passiveHoverSpans).toHaveLength(1);
+		expect(passiveHoverSpans[0]).toHaveTextContent("was written");
+		expect(passiveHoverSpans[0]).toHaveAttribute(
+			"data-highlight-variant",
+			"friction-high",
+		);
+
+		// Leaving Passive Voice restores pinned Ego Ratio highlights
+		await user.unhover(passiveButton);
+		expect(
+			Array.from(
+				editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+			).map((span) => span.textContent),
+		).toEqual(["You"]);
+
+		// Clicking Ego Ratio again unpins and clears all highlights back to zero
+		await user.click(egoButton);
+		await user.unhover(egoButton);
+		expect(egoCard).toHaveAttribute("data-spotlight-pinned", "false");
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+	});
+
+	it("highlights long sentences directly in the editor when Readability card is hovered or pinned", async () => {
+		const user = userEvent.setup();
+		const longSentence =
+			"When cross-functional product teams wait until Friday evening to review twenty separate release checklists across four regional clusters, avoidable deployment regressions slip directly into customer environments.";
+		const sampleCopy = `Keep releases short. ${longSentence}`;
+		localStorage.setItem(
+			EDITOR_CONTENT_STORAGE_KEY,
+			JSON.stringify({
+				state: {
+					copyDoc: plainTextToTipTapDoc(sampleCopy),
+					copyText: sampleCopy,
+				},
+				version: 0,
+			}),
+		);
+		await act(async () => {
+			await useAppStore.persist.rehydrate();
+		});
+
+		render(<App />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+		const readabilityCard = screen.getByTestId("metric-card-readability");
+		const readabilityButton = readabilityCard.querySelector("button");
+		if (readabilityButton === null) {
+			throw new Error("Expected spotlight button on Readability card");
+		}
+
+		// Zero highlights by default
+		expect(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		).toHaveLength(0);
+
+		// Pinning Readability highlights the entire long sentence (potentially split across overlapping spans)
+		await user.click(readabilityButton);
+		const highlightedText = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		)
+			.map((span) => span.textContent ?? "")
+			.join("");
+		expect(highlightedText).toBe(longSentence);
+
+		const firstSpan = editorTextbox.querySelector<HTMLElement>(
+			"[data-highlight-id]",
+		);
+		if (firstSpan === null) {
+			throw new Error("Expected highlighted long sentence span");
+		}
+		fireEvent.mouseOver(firstSpan);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Readability",
+		);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Long sentence slows readability (consider splitting)",
+		);
+	});
+
+	it("highlights the Opening Hook opener window on hover/pin using structural styling for Pain/Promise and friction styling for Flat intro", async () => {
+		const user = userEvent.setup();
+		const opener =
+			"Every Friday afternoon, your finance team wastes four hours chasing missing receipts. One delayed approval stalls the entire monthly close across departments.";
+		const trailing = "Sign up today to automate approvals.";
+		const sampleCopy = `${opener} ${trailing}`;
+		localStorage.setItem(
+			EDITOR_CONTENT_STORAGE_KEY,
+			JSON.stringify({
+				state: {
+					copyDoc: plainTextToTipTapDoc(sampleCopy),
+					copyText: sampleCopy,
+				},
+				version: 0,
+			}),
+		);
+		await act(async () => {
+			await useAppStore.persist.rehydrate();
+		});
+		act(() => {
+			useAppStore.setState({
+				openingHookResult: {
+					verdict: "Pain",
+					confidencePercent: 78,
+					openerSentenceCount: 2,
+					totalSentences: 3,
+					statDisplay: "78% · first 2 of 3 sentences",
+				},
+				openingHookAnalyzedText: sampleCopy,
+			});
+		});
+
+		render(<App />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+		const hookCard = screen.getByTestId("metric-card-opening-hook");
+		const hookButton = hookCard.querySelector("button");
+		if (hookButton === null) {
+			throw new Error("Expected spotlight button on Opening Hook card");
+		}
+
+		// Pinning Opening Hook highlights only the first 2 opener sentences as structural (purple)
+		await user.click(hookButton);
+		const painSpans = Array.from(
+			editorTextbox.querySelectorAll<HTMLElement>("[data-highlight-id]"),
+		);
+		expect(painSpans.map((span) => span.textContent ?? "").join("")).toBe(
+			opener,
+		);
+		expect(painSpans[0]).toHaveAttribute(
+			"data-highlight-variant",
+			"structural",
+		);
+
+		if (painSpans[0] === undefined) {
+			throw new Error("Expected opening hook highlight span");
+		}
+		fireEvent.mouseOver(painSpans[0]);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Opening Hook",
+		);
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
+			"Opening hook leads with a clear pain point",
+		);
+
+		// Switching verdict to Flat intro updates the highlight variant to friction-high (orange)
+		act(() => {
+			useAppStore.setState({
+				openingHookResult: {
+					verdict: "Flat intro",
+					confidencePercent: 64,
+					openerSentenceCount: 2,
+					totalSentences: 3,
+					statDisplay: "64% · first 2 of 3 sentences",
+				},
+				openingHookAnalyzedText: sampleCopy,
+			});
+		});
+		const flatSpan = editorTextbox.querySelector<HTMLElement>(
+			"[data-highlight-id]",
+		);
+		expect(flatSpan).toHaveAttribute("data-highlight-variant", "friction-high");
+	});
+
+	it("clears all editor content, restores cleared text via Undo, and caps Undo to at most 3 steps", async () => {
+		const user = userEvent.setup();
+		render(<CopyEditorPanel />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+		const clearButton = screen.getByTestId("editor-clear-button");
+		const undoButton = screen.getByTestId("editor-undo-button");
+
+		// Initially empty: both Clear and Undo are disabled
+		expect(clearButton).toBeDisabled();
+		expect(undoButton).toBeDisabled();
+
+		// Perform 4 distinct edits via plain-text drops (each closes history group)
+		for (const draft of [
+			"Draft one.",
+			"Draft two.",
+			"Draft three.",
+			"Draft four.",
+		]) {
+			const file = new File([draft], "draft.txt", { type: "text/plain" });
+			await act(async () => {
+				fireEvent.drop(editorTextbox, {
+					dataTransfer: { files: [file], types: ["Files"] },
+				});
+			});
+			await waitFor(() => {
+				expect(editorTextbox).toHaveTextContent(draft);
+			});
+		}
+
+		// Clear All empties editor & store immediately and remains undoable
+		await user.click(clearButton);
+		expect(useAppStore.getState().copyText).toBe("");
+		expect(clearButton).toBeDisabled();
+		expect(undoButton).toBeEnabled();
+		expect(screen.getByTestId("editor-undo-count")).toHaveTextContent("3");
+
+		// Undo #1 restores "Draft four." (before Clear)
+		await user.click(undoButton);
+		expect(editorTextbox).toHaveTextContent("Draft four.");
+		expect(useAppStore.getState().copyText).toBe("Draft four.");
+		expect(screen.getByTestId("editor-undo-count")).toHaveTextContent("2");
+
+		// Undo #2 restores "Draft three."
+		await user.click(undoButton);
+		expect(editorTextbox).toHaveTextContent("Draft three.");
+		expect(screen.getByTestId("editor-undo-count")).toHaveTextContent("1");
+
+		// Undo #3 restores "Draft two." and exhausts the 3-step limit
+		await user.click(undoButton);
+		expect(editorTextbox).toHaveTextContent("Draft two.");
+		expect(undoButton).toBeDisabled();
+		expect(screen.queryByTestId("editor-undo-count")).not.toBeInTheDocument();
+
+		// Switching UI language to TR translates Undo/Clear labels
+		act(() => {
+			useAppStore.getState().setUiLanguage("tr");
+		});
+		expect(undoButton).toHaveTextContent("Geri Al");
+		expect(clearButton).toHaveTextContent("Temizle");
 	});
 });

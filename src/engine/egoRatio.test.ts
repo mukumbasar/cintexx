@@ -312,4 +312,108 @@ describe("analyzeEgoRatio", () => {
 		expect(thirdPersonEn.verdict).toBe("No pronouns");
 		expect(thirdPersonEn.matches).toEqual([]);
 	});
+
+	it("matches Turkish equative (-ce) sender and reader pronoun forms (bence, bizce, sence, sizce, etc.)", () => {
+		const singularEquative = analyzeEgoRatio("Bence ve kendimce bu plan net.");
+		expect(singularEquative.language).toBe("tr");
+		expect(singularEquative.verdict).toBe("I-heavy");
+		expect(singularEquative.senderSingularCount).toBe(2);
+		expect(singularEquative.senderPluralCount).toBe(0);
+		expect(singularEquative.readerCount).toBe(0);
+		expect(singularEquative.matches.map((m) => m.text)).toEqual([
+			"Bence",
+			"kendimce",
+		]);
+
+		const pluralEquative = analyzeEgoRatio(
+			"Bizce, bizlerce, kendimizce ve kendilerimizce uygun.",
+		);
+		expect(pluralEquative.language).toBe("tr");
+		expect(pluralEquative.verdict).toBe("We-heavy");
+		expect(pluralEquative.senderPluralCount).toBe(4);
+		expect(pluralEquative.senderSingularCount).toBe(0);
+		expect(pluralEquative.matches.map((m) => m.text)).toEqual([
+			"Bizce",
+			"bizlerce",
+			"kendimizce",
+			"kendilerimizce",
+		]);
+
+		const readerEquative = analyzeEgoRatio(
+			"Sence, sizce, sizlerce, kendince, kendinizce ve kendilerinizce nasıl?",
+		);
+		expect(readerEquative.language).toBe("tr");
+		expect(readerEquative.verdict).toBe("You-led");
+		expect(readerEquative.readerCount).toBe(6);
+		expect(readerEquative.senderCount).toBe(0);
+		expect(readerEquative.matches.map((m) => m.text)).toEqual([
+			"Sence",
+			"sizce",
+			"sizlerce",
+			"kendince",
+			"kendinizce",
+			"kendilerinizce",
+		]);
+
+		// Standalone diacritic-free equative pronouns still detect as Turkish
+		const standaloneSizce = analyzeEgoRatio("Sizce");
+		expect(standaloneSizce.language).toBe("tr");
+		expect(standaloneSizce.verdict).toBe("You-led");
+		expect(standaloneSizce.readerCount).toBe(1);
+	});
+
+	it("matches Turkish instrumental (-le) sender and reader pronoun forms (benimle, bizimle, seninle, sizinle, etc.)", () => {
+		const singularInst = analyzeEgoRatio(
+			"Benimle, benle ve kendimle barışık bir plan.",
+		);
+		expect(singularInst.language).toBe("tr");
+		expect(singularInst.verdict).toBe("I-heavy");
+		expect(singularInst.senderSingularCount).toBe(3);
+		expect(singularInst.senderPluralCount).toBe(0);
+		expect(singularInst.readerCount).toBe(0);
+		expect(singularInst.matches.map((m) => m.text)).toEqual([
+			"Benimle",
+			"benle",
+			"kendimle",
+		]);
+
+		const pluralInst = analyzeEgoRatio(
+			"Bizimle, bizle, bizlerle, kendimizle ve kendilerimizle çalışın.",
+		);
+		expect(pluralInst.language).toBe("tr");
+		expect(pluralInst.verdict).toBe("We-heavy");
+		expect(pluralInst.senderPluralCount).toBe(5);
+		expect(pluralInst.senderSingularCount).toBe(0);
+		expect(pluralInst.matches.map((m) => m.text)).toEqual([
+			"Bizimle",
+			"bizle",
+			"bizlerle",
+			"kendimizle",
+			"kendilerimizle",
+		]);
+
+		const readerInst = analyzeEgoRatio(
+			"Seninle, senle, kendinle, sizinle, sizle, sizlerle, kendinizle ve kendilerinizle devam.",
+		);
+		expect(readerInst.language).toBe("tr");
+		expect(readerInst.verdict).toBe("You-led");
+		expect(readerInst.readerCount).toBe(8);
+		expect(readerInst.senderCount).toBe(0);
+		expect(readerInst.matches.map((m) => m.text)).toEqual([
+			"Seninle",
+			"senle",
+			"kendinle",
+			"sizinle",
+			"sizle",
+			"sizlerle",
+			"kendinizle",
+			"kendilerinizle",
+		]);
+
+		// Standalone diacritic-free instrumental pronouns still detect as Turkish
+		const standaloneBizimle = analyzeEgoRatio("Bizimle");
+		expect(standaloneBizimle.language).toBe("tr");
+		expect(standaloneBizimle.verdict).toBe("We-heavy");
+		expect(standaloneBizimle.senderPluralCount).toBe(1);
+	});
 });

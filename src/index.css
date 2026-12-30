@@ -54,6 +54,17 @@
 	--accent-solid: var(--palette-orange);
 	--accent-ring: var(--palette-orange);
 
+	/* Inline editor highlight tokens (strictly 4-color palette) */
+	--highlight-friction-bg: rgb(242 100 25 / 0.16);
+	--highlight-friction-bg-hover: rgb(242 100 25 / 0.28);
+	--highlight-friction-underline: var(--palette-orange);
+	--highlight-friction-low-bg: rgb(242 100 25 / 0.08);
+	--highlight-friction-low-bg-hover: rgb(242 100 25 / 0.18);
+	--highlight-friction-low-underline: rgb(242 100 25 / 0.78);
+	--highlight-structural-bg: rgb(43 18 76 / 0.12);
+	--highlight-structural-bg-hover: rgb(43 18 76 / 0.22);
+	--highlight-structural-underline: rgb(43 18 76 / 0.72);
+
 	color-scheme: light;
 }
 
@@ -95,6 +106,29 @@
 
 	--accent-solid: var(--palette-orange);
 	--accent-ring: var(--palette-orange);
+
+	/* Inline editor highlight tokens (strictly 4-color palette) */
+	--highlight-friction-bg: rgb(242 100 25 / 0.24);
+	--highlight-friction-bg-hover: rgb(242 100 25 / 0.38);
+	--highlight-friction-underline: var(--palette-orange);
+	--highlight-friction-low-bg: rgb(242 100 25 / 0.12);
+	--highlight-friction-low-bg-hover: rgb(242 100 25 / 0.24);
+	--highlight-friction-low-underline: rgb(242 100 25 / 0.82);
+	--highlight-structural-bg: color-mix(
+		in srgb,
+		color-mix(in srgb, var(--palette-purple) 62%, var(--palette-white)) 32%,
+		transparent
+	);
+	--highlight-structural-bg-hover: color-mix(
+		in srgb,
+		color-mix(in srgb, var(--palette-purple) 62%, var(--palette-white)) 46%,
+		transparent
+	);
+	--highlight-structural-underline: color-mix(
+		in srgb,
+		var(--palette-purple) 45%,
+		var(--palette-white)
+	);
 
 	color-scheme: dark;
 }
@@ -177,4 +211,47 @@ body {
 
 .tiptap-copy-editor .ProseMirror p:last-child {
 	margin-bottom: 0;
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight {
+	border-radius: 2px;
+	text-decoration-line: underline;
+	text-underline-offset: 3px;
+	text-decoration-skip-ink: none;
+	transition:
+		background-color 120ms ease,
+		text-decoration-color 120ms ease;
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight--friction-high {
+	background-color: var(--highlight-friction-bg);
+	text-decoration-style: solid;
+	text-decoration-thickness: 2px;
+	text-decoration-color: var(--highlight-friction-underline);
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight--friction-high:hover {
+	background-color: var(--highlight-friction-bg-hover);
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight--friction-low {
+	background-color: var(--highlight-friction-low-bg);
+	text-decoration-style: dashed;
+	text-decoration-thickness: 1.5px;
+	text-decoration-color: var(--highlight-friction-low-underline);
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight--friction-low:hover {
+	background-color: var(--highlight-friction-low-bg-hover);
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight--structural {
+	background-color: var(--highlight-structural-bg);
+	text-decoration-style: solid;
+	text-decoration-thickness: 1.5px;
+	text-decoration-color: var(--highlight-structural-underline);
+}
+
+.tiptap-copy-editor .ProseMirror .editor-highlight--structural:hover {
+	background-color: var(--highlight-structural-bg-hover);
 }

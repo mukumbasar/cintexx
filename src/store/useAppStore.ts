@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { BenefitVsSpecResult } from "../engine/benefitVsSpec";
+import type { HighlightMetricId } from "../engine/editorHighlights";
 import type { OpeningHookResult } from "../engine/openingHook";
 import type { SpamAnalysisResult } from "../engine/spam";
 import type { SupportedLanguage } from "../engine/textHelpers";
@@ -51,12 +52,17 @@ export interface AppState {
 	toneVoiceResult: ToneVoiceResult | null;
 	toneVoiceAnalyzedText: string | null;
 	isAnalyzingToneVoice: boolean;
+	hoveredHighlightMetric: HighlightMetricId | null;
+	pinnedHighlightMetric: HighlightMetricId | null;
 	setCopyText: (text: string) => void;
 	setCopyContent: (text: string, doc: JSONContent | null) => void;
 	setTargetTone: (tone: TargetToneProfile) => void;
 	setTheme: (theme: ThemeMode) => void;
 	toggleTheme: () => void;
 	setUiLanguage: (language: UiLanguage) => void;
+	setHoveredHighlightMetric: (metricId: HighlightMetricId | null) => void;
+	togglePinnedHighlightMetric: (metricId: HighlightMetricId) => void;
+	clearHighlightSpotlight: () => void;
 	initWorker: () => void;
 	retryWorker: () => void;
 	analyzeWithWorker: (text: string, language: SupportedLanguage) => void;
@@ -215,6 +221,8 @@ export const useAppStore = create<AppState>()(
 				toneVoiceResult: null,
 				toneVoiceAnalyzedText: null,
 				isAnalyzingToneVoice: false,
+				hoveredHighlightMetric: null,
+				pinnedHighlightMetric: null,
 				setCopyText: (text: string) => {
 					set({
 						copyText: text,
@@ -246,6 +254,21 @@ export const useAppStore = create<AppState>()(
 				setUiLanguage: (language: UiLanguage) => {
 					saveUiLanguagePreference(language);
 					set({ uiLanguage: language });
+				},
+				setHoveredHighlightMetric: (metricId: HighlightMetricId | null) => {
+					set({ hoveredHighlightMetric: metricId });
+				},
+				togglePinnedHighlightMetric: (metricId: HighlightMetricId) => {
+					set((state) => ({
+						pinnedHighlightMetric:
+							state.pinnedHighlightMetric === metricId ? null : metricId,
+					}));
+				},
+				clearHighlightSpotlight: () => {
+					set({
+						hoveredHighlightMetric: null,
+						pinnedHighlightMetric: null,
+					});
 				},
 				initWorker: () => {
 					if (get().workerStatus === "ready" || workerInitRequested) {

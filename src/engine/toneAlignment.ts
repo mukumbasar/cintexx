@@ -3,6 +3,7 @@ import { type BenefitVsSpecVerdict, BoundedLruCache } from "./benefitVsSpec";
 import type { EgoVerdict } from "./egoRatio";
 import type { OpeningHookVerdict } from "./openingHook";
 import type { PassiveVoiceVerdict } from "./passiveVoice";
+import type { ReadabilityVerdict } from "./readability";
 import type { SensoryConcreteVerdict } from "./sensoryConcrete";
 import type { SpamVerdict } from "./spam";
 import {
@@ -27,6 +28,7 @@ export type ToneMetricKey =
 	| "authority"
 	| "passive-voice"
 	| "sensory-concrete"
+	| "readability"
 	| "spam"
 	| "benefit-vs-spec"
 	| "opening-hook";
@@ -286,6 +288,7 @@ export interface ToneMetricVerdicts {
 	readonly authority: AuthorityVerdict;
 	readonly passiveVoice: PassiveVoiceVerdict;
 	readonly sensoryConcrete: SensoryConcreteVerdict;
+	readonly readability: ReadabilityVerdict;
 	readonly spam: SpamVerdict;
 	readonly benefitVsSpec: BenefitVsSpecVerdict;
 	readonly openingHook: OpeningHookVerdict;
@@ -335,6 +338,7 @@ interface ProfileRubric {
 	readonly authority: Readonly<Record<AuthorityVerdict, number>>;
 	readonly passive: Readonly<Record<PassiveVoiceVerdict, number>>;
 	readonly sensory: Readonly<Record<SensoryConcreteVerdict, number>>;
+	readonly readability: Readonly<Record<ReadabilityVerdict, number>>;
 	readonly spam: Readonly<Record<SpamVerdict, number>>;
 	readonly benefitVsSpec: Readonly<Record<BenefitVsSpecVerdict, number>>;
 	readonly openingHook: Readonly<Record<OpeningHookVerdict, number>>;
@@ -347,13 +351,14 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 			voiceWeight: 0.55,
 			metricsWeight: 0.45,
 			weights: {
-				"ego-ratio": 0.18,
-				authority: 0.12,
-				"passive-voice": 0.08,
-				"sensory-concrete": 0.12,
-				spam: 0.14,
-				"benefit-vs-spec": 0.18,
-				"opening-hook": 0.18,
+				"ego-ratio": 0.16,
+				authority: 0.1,
+				"passive-voice": 0.07,
+				"sensory-concrete": 0.11,
+				readability: 0.12,
+				spam: 0.12,
+				"benefit-vs-spec": 0.16,
+				"opening-hook": 0.16,
 			},
 			ego: {
 				"You-led": 1.0,
@@ -377,6 +382,11 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 				Mixed: 0.7,
 				Neutral: 0.55,
 				"Too abstract": 0.2,
+			},
+			readability: {
+				Easy: 1.0,
+				Moderate: 0.75,
+				Dense: 0.25,
 			},
 			spam: {
 				Clean: 1.0,
@@ -403,11 +413,12 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 			metricsWeight: 0.45,
 			weights: {
 				"ego-ratio": 0.08,
-				authority: 0.16,
-				"passive-voice": 0.08,
-				"sensory-concrete": 0.2,
-				spam: 0.14,
-				"benefit-vs-spec": 0.26,
+				authority: 0.15,
+				"passive-voice": 0.07,
+				"sensory-concrete": 0.19,
+				readability: 0.06,
+				spam: 0.13,
+				"benefit-vs-spec": 0.24,
 				"opening-hook": 0.08,
 			},
 			ego: {
@@ -433,6 +444,11 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 				Neutral: 0.55,
 				"Too abstract": 0.15,
 			},
+			readability: {
+				Easy: 0.85,
+				Moderate: 1.0,
+				Dense: 0.7,
+			},
 			spam: {
 				Clean: 1.0,
 				Caution: 0.3,
@@ -457,12 +473,13 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 			voiceWeight: 0.55,
 			metricsWeight: 0.45,
 			weights: {
-				"ego-ratio": 0.16,
-				authority: 0.18,
-				"passive-voice": 0.12,
-				"sensory-concrete": 0.16,
-				spam: 0.2,
-				"benefit-vs-spec": 0.1,
+				"ego-ratio": 0.14,
+				authority: 0.16,
+				"passive-voice": 0.11,
+				"sensory-concrete": 0.14,
+				readability: 0.1,
+				spam: 0.18,
+				"benefit-vs-spec": 0.09,
 				"opening-hook": 0.08,
 			},
 			ego: {
@@ -488,6 +505,11 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 				Neutral: 0.6,
 				"Too abstract": 0.25,
 			},
+			readability: {
+				Easy: 0.9,
+				Moderate: 1.0,
+				Dense: 0.45,
+			},
 			spam: {
 				Clean: 1.0,
 				Caution: 0.3,
@@ -512,13 +534,14 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 			voiceWeight: 0.6,
 			metricsWeight: 0.4,
 			weights: {
-				"ego-ratio": 0.18,
-				authority: 0.1,
-				"passive-voice": 0.16,
-				"sensory-concrete": 0.1,
-				spam: 0.2,
-				"benefit-vs-spec": 0.1,
-				"opening-hook": 0.16,
+				"ego-ratio": 0.15,
+				authority: 0.08,
+				"passive-voice": 0.13,
+				"sensory-concrete": 0.09,
+				readability: 0.16,
+				spam: 0.17,
+				"benefit-vs-spec": 0.09,
+				"opening-hook": 0.13,
 			},
 			ego: {
 				"You-led": 1.0,
@@ -542,6 +565,11 @@ const PROFILE_RUBRICS: ReadonlyMap<ToneProfile, ProfileRubric> = new Map([
 				Mixed: 0.85,
 				Neutral: 0.75,
 				"Too abstract": 0.35,
+			},
+			readability: {
+				Easy: 1.0,
+				Moderate: 0.75,
+				Dense: 0.2,
 			},
 			spam: {
 				Clean: 1.0,
@@ -674,6 +702,16 @@ function computeStructuralVoiceLogits(
 		Sales -= 0.25;
 	}
 
+	if (metrics.readability === "Dense") {
+		Technical += 0.2;
+		Corporate += 0.15;
+		Casual -= 0.35;
+		Sales -= 0.2;
+	} else if (metrics.readability === "Easy") {
+		Casual += 0.15;
+		Sales += 0.1;
+	}
+
 	return { Casual, Corporate, Sales, Technical };
 }
 
@@ -801,7 +839,7 @@ export function calibrateToneVoice(
 /**
  * Evaluates overall alignment against the selected Target Tone Profile by
  * synthesizing calibrated ML voice logits with structural signals from all
- * 7 copy diagnostics and applying profile-specific weightings. Runs
+ * 8 copy diagnostics and applying profile-specific weightings. Runs
  * synchronously in `src/engine/` on Target Tone profile changes.
  */
 export function evaluateToneAlignment(
@@ -875,6 +913,12 @@ export function evaluateToneAlignment(
 			verdict: metrics.sensoryConcrete,
 			weight: rubric.weights["sensory-concrete"],
 			score: rubric.sensory[metrics.sensoryConcrete],
+		},
+		{
+			id: "readability",
+			verdict: metrics.readability,
+			weight: rubric.weights.readability,
+			score: rubric.readability[metrics.readability],
 		},
 		{
 			id: "spam",

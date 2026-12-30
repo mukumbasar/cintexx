@@ -96,6 +96,8 @@ function resetStore(workerStatus: "downloading" | "ready" | "error" = "ready") {
 		toneVoiceResult: null,
 		toneVoiceAnalyzedText: null,
 		isAnalyzingToneVoice: false,
+		hoveredHighlightMetric: null,
+		pinnedHighlightMetric: null,
 	});
 	localStorage.clear();
 }
@@ -293,7 +295,7 @@ describe("App shell & worker bootstrap", () => {
 		expect(fakeWorker.analyzeSpy).toHaveBeenCalledTimes(1);
 	});
 
-	it("renders header, split workspace with 7 metrics, bottom Tone panel, and disclaimer footer", () => {
+	it("renders header, split workspace with 8 metrics, bottom Tone panel, and disclaimer footer", () => {
 		render(<App />);
 
 		expect(
@@ -310,9 +312,9 @@ describe("App shell & worker bootstrap", () => {
 			screen.getByRole("textbox", { name: "Copy editor" }),
 		).toBeInTheDocument();
 
-		// Right parameters section: all 7 metrics + bottom Tone Alignment panel
+		// Right parameters section: all 8 metrics + bottom Tone Alignment panel
 		const metricsGrid = screen.getByTestId("metrics-grid");
-		expect(metricsGrid.children).toHaveLength(7);
+		expect(metricsGrid.children).toHaveLength(8);
 		for (const metric of COPY_METRICS) {
 			expect(screen.getByTestId(`metric-card-${metric.id}`)).toHaveTextContent(
 				metric.label,
