@@ -56,6 +56,46 @@ export const TONE_VOICE_NLI_SCALES: Readonly<Record<ToneProfile, number>> = {
 	Technical: 0.0431,
 };
 
+/**
+ * Language-specific NLI priors and spread scales calibrated across balanced
+ * in-domain & out-of-domain EN and TR drafts on quantized MiniLMv2 (`q8`),
+ * counteracting the model's strong cross-lingual prior shift toward `Technical`
+ * (and low `Casual` baseline) on Turkish and consumer/narrative prose.
+ */
+export const TONE_VOICE_NLI_PRIORS_BY_LANG: Readonly<
+	Record<SupportedLanguage, Readonly<Record<ToneProfile, number>>>
+> = {
+	en: {
+		Casual: 0.18,
+		Corporate: 0.225,
+		Sales: 0.24,
+		Technical: 0.355,
+	},
+	tr: {
+		Casual: 0.085,
+		Corporate: 0.225,
+		Sales: 0.24,
+		Technical: 0.45,
+	},
+};
+
+export const TONE_VOICE_NLI_SCALES_BY_LANG: Readonly<
+	Record<SupportedLanguage, Readonly<Record<ToneProfile, number>>>
+> = {
+	en: {
+		Casual: 0.065,
+		Corporate: 0.085,
+		Sales: 0.055,
+		Technical: 0.095,
+	},
+	tr: {
+		Casual: 0.045,
+		Corporate: 0.095,
+		Sales: 0.08,
+		Technical: 0.12,
+	},
+};
+
 export const TONE_VOICE_TEMPERATURE = 0.65;
 export const TONE_VOICE_CUE_WEIGHT = 0.55;
 export const TONE_VOICE_SALES_CUE_WEIGHT = 0.6;
@@ -295,6 +335,8 @@ export interface ToneMetricVerdicts {
 	readonly spam: SpamVerdict;
 	readonly benefitVsSpec: BenefitVsSpecVerdict;
 	readonly openingHook: OpeningHookVerdict;
+	/** Optional total qualifying BvS claims (`benefitCount + specCount`) used to dampen single-sentence BvS structural swings. */
+	readonly bvsClaimCount?: number;
 }
 
 export type ToneAlignmentDriver =
@@ -664,15 +706,22 @@ function computeStructuralVoiceLogits(
 	let Sales = 0;
 	let Technical = 0;
 
+	// Dampen BvS structural swing when only 1 sentence qualified so a single stray
+	// classification cannot override the document's overall voice.
+	const bvsConfidenceScale =
+		metrics.bvsClaimCount !== undefined && metrics.bvsClaimCount === 1
+			? 0.45
+			: 1.0;
+
 	if (metrics.benefitVsSpec === "Spec-heavy") {
-		Technical += 1.35;
-		Sales -= 0.7;
-		Casual -= 0.35;
+		Technical += 1.35 * bvsConfidenceScale;
+		Sales -= 0.7 * bvsConfidenceScale;
+		Casual -= 0.35 * bvsConfidenceScale;
 	} else if (metrics.benefitVsSpec === "Benefit-led") {
-		Sales += 0.95;
-		Technical -= 0.65;
+		Sales += 0.95 * bvsConfidenceScale;
+		Technical -= 0.65 * bvsConfidenceScale;
 	} else if (metrics.benefitVsSpec === "Balanced") {
-		Sales += 0.35;
+		Sales += 0.35 * bvsConfidenceScale;
 	} else if (metrics.benefitVsSpec === "No claims") {
 		Corporate += 0.2;
 		Casual += 0.2;
@@ -753,9 +802,21 @@ export function calibrateToneVoice(
 	let salesBoost = 0;
 	let technicalBoost = 0;
 
-	if (text !== undefined && text.trim().length > 0) {
-		const resolvedLanguage = language ?? detectLanguage(text);
-		const normalized = normalizeCase(text, resolvedLanguage);
+	const hasTextContext = text !== undefined && text.trim().length > 0;
+	const resolvedLanguage = hasTextContext
+		? (language ?? detectLanguage(text))
+		: language;
+	const priors =
+		resolvedLanguage !== undefined
+			? TONE_VOICE_NLI_PRIORS_BY_LANG[resolvedLanguage]
+			: TONE_VOICE_NLI_PRIORS;
+	const scales =
+		resolvedLanguage !== undefined
+			? TONE_VOICE_NLI_SCALES_BY_LANG[resolvedLanguage]
+			: TONE_VOICE_NLI_SCALES;
+
+	if (hasTextContext) {
+		const normalized = normalizeCase(text, resolvedLanguage ?? "en");
 		casualBoost =
 			Math.min(
 				countRegexMatches(normalized, TONE_CASUAL_CUE_REGEX),
@@ -779,23 +840,18 @@ export function calibrateToneVoice(
 	}
 
 	const zCasual =
-		((safeRaw.Casual - TONE_VOICE_NLI_PRIORS.Casual) /
-			TONE_VOICE_NLI_SCALES.Casual) *
+		((safeRaw.Casual - priors.Casual) / scales.Casual) *
 			TONE_VOICE_TEMPERATURE +
 		casualBoost;
 	const zCorporate =
-		((safeRaw.Corporate - TONE_VOICE_NLI_PRIORS.Corporate) /
-			TONE_VOICE_NLI_SCALES.Corporate) *
+		((safeRaw.Corporate - priors.Corporate) / scales.Corporate) *
 			TONE_VOICE_TEMPERATURE +
 		corporateBoost;
 	const zSales =
-		((safeRaw.Sales - TONE_VOICE_NLI_PRIORS.Sales) /
-			TONE_VOICE_NLI_SCALES.Sales) *
-			TONE_VOICE_TEMPERATURE +
+		((safeRaw.Sales - priors.Sales) / scales.Sales) * TONE_VOICE_TEMPERATURE +
 		salesBoost;
 	const zTechnical =
-		((safeRaw.Technical - TONE_VOICE_NLI_PRIORS.Technical) /
-			TONE_VOICE_NLI_SCALES.Technical) *
+		((safeRaw.Technical - priors.Technical) / scales.Technical) *
 			TONE_VOICE_TEMPERATURE +
 		technicalBoost;
 
@@ -958,9 +1014,7 @@ export function evaluateToneAlignment(
 	let alignmentScore = Math.round(combined * 100);
 
 	const spamCapApplied =
-		metrics.spam === "Spam risk" &&
-		targetProfile !== "Casual" &&
-		alignmentScore > TONE_SPAM_RISK_SCORE_CAP;
+		metrics.spam === "Spam risk" && alignmentScore > TONE_SPAM_RISK_SCORE_CAP;
 	if (spamCapApplied) {
 		alignmentScore = TONE_SPAM_RISK_SCORE_CAP;
 	}

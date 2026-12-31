@@ -218,11 +218,16 @@ const TR_READER_PRONOUNS: ReadonlySet<string> = new Set([
 const TR_FIRST_PERSON_SINGULAR_ENDING_REGEX = /^\p{L}+[ıiuü]yorum$/u;
 const TR_FIRST_PERSON_PLURAL_ENDING_REGEX = /^\p{L}+[ıiuü]yoruz$/u;
 const TR_FIRST_PERSON_PLURAL_POSSESSIVE_REGEX =
-	/^\p{L}{2,}(?:ımız(?:a|ı|da|dan|la|ın)?|imiz(?:e|i|de|den|le|in)?|umuz(?:a|u|da|dan|la|un)?|ümüz(?:e|ü|de|den|le|ün)?)$/u;
+	/^\p{L}{2,}(?:ımız(?:a|ı|da|daki|dan|la|ın)?|imiz(?:e|i|de|deki|den|le|in)?|umuz(?:a|u|da|daki|dan|la|un)?|ümüz(?:e|ü|de|deki|den|le|ün)?)$/u;
 const TR_SECOND_PERSON_ENDING_REGEX =
-	/^\p{L}{2,}(?:sınız|siniz|sunuz|sünüz|ınız(?:a|ı|da|dan|la|ın)?|iniz(?:e|i|de|den|le|in)?|unuz(?:a|u|da|dan|la|un)?|ünüz(?:e|ü|de|den|le|ün)?)$/u;
+	/^\p{L}{2,}(?:sınız|siniz|sunuz|sünüz|ınız(?:a|ı|da|daki|dan|la|ın)?|iniz(?:e|i|de|deki|den|le|in)?|unuz(?:a|u|da|daki|dan|la|un)?|ünüz(?:e|ü|de|deki|den|le|ün)?)$/u;
 
 const APOSTROPHE_REGEX = /['’]/;
+const LOWERCASE_LETTER_REGEX = /\p{Ll}/u;
+
+/** Preceding words that identify single-letter `I` as a Roman numeral (e.g., `Phase I`, `Part I`). */
+const EN_ROMAN_NUMERAL_I_PREFIX_REGEX =
+	/(?<![\p{L}\p{N}])(?:phase|part|chapter|section|stage|tier|type|level|act|book|volume|vol|war|henry|charles|elizabeth|edward|george|louis|pope|grade|class|model|version|gen|generation)[ \t]+$/iu;
 
 interface TokenClassification {
 	readonly role: EgoRole;
@@ -304,11 +309,23 @@ function classifyEnglishToken(
 	tokenText: string,
 	tokenStart: number,
 	fullText: string,
+	hasLowercaseInText: boolean,
 ): TokenClassification | null {
+	// Skip exact uppercase `"US"` (country code) in mixed-case prose so it is not counted as `"us"`
+	if (tokenText === "US" && hasLowercaseInText) {
+		return null;
+	}
+
 	const normalized = normalizeCase(tokenText, "en");
 	if (
 		normalized === "i" &&
-		isSlashAcronymSingleI(fullText, tokenStart, tokenStart + tokenText.length)
+		(isSlashAcronymSingleI(
+			fullText,
+			tokenStart,
+			tokenStart + tokenText.length,
+		) ||
+			(tokenText === "I" &&
+				EN_ROMAN_NUMERAL_I_PREFIX_REGEX.test(fullText.slice(0, tokenStart))))
 	) {
 		return null;
 	}
@@ -500,6 +517,7 @@ export function analyzeEgoRatio(
 	const openingEndOffset = openingSentence ? openingSentence.end : 0;
 
 	const tokens = tokenizeWords(text);
+	const hasLowercaseInText = LOWERCASE_LETTER_REGEX.test(text);
 	const matches: EgoMatch[] = [];
 	let senderSingularCount = 0;
 	let senderPluralCount = 0;
@@ -512,7 +530,12 @@ export function analyzeEgoRatio(
 		const hit =
 			language === "tr"
 				? classifyTurkishToken(token.text, token.start)
-				: classifyEnglishToken(token.text, token.start, text);
+				: classifyEnglishToken(
+						token.text,
+						token.start,
+						text,
+						hasLowercaseInText,
+					);
 
 		if (hit === null) {
 			continue;

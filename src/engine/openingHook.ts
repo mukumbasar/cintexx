@@ -1,4 +1,5 @@
 import { BoundedLruCache } from "./benefitVsSpec";
+import { analyzeSpamDeterministic } from "./spam";
 import {
 	detectLanguage,
 	normalizeCase,
@@ -499,6 +500,28 @@ export function scoreOpeningHook(
 	}
 
 	const cues = analyzeOpeningHookDeterministic(prepared.text, language);
+
+	// Guard against keyboard-mash / word-flooding gibberish hallucinating a Pain or Promise hook
+	if (cues.painHits === 0 && cues.promiseHits === 0) {
+		const spamCheck = analyzeSpamDeterministic(prepared.text, language);
+		const hasGibberishOrFlood = spamCheck.matches.some(
+			(match) =>
+				match.kind === "gibberish-spam" || match.kind === "word-repetition",
+		);
+		if (hasGibberishOrFlood) {
+			return {
+				verdict: "Flat intro",
+				confidencePercent: 100,
+				openerSentenceCount: prepared.openerSentenceCount,
+				totalSentences: prepared.totalSentences,
+				statDisplay: formatOpeningHookStat(
+					100,
+					prepared.openerSentenceCount,
+					prepared.totalSentences,
+				),
+			};
+		}
+	}
 
 	const mlPain = clampUnitInterval(mlScores.pain);
 	const mlPromise = clampUnitInterval(mlScores.promise);

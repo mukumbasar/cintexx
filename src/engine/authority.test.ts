@@ -288,4 +288,20 @@ describe("analyzeAuthority", () => {
 		expect(weakBoundary.verdict).toBe("Weak");
 		expect(weakBoundary.statDisplay).toBe("1 weakener");
 	});
+
+	it("tracks English 'probably' and ignores taxonomic noun phrases like 'a new kind of database'", () => {
+		const taxonomic = analyzeAuthority(
+			"A new kind of database and this sort of architecture run reliably.",
+			"en",
+		);
+		expect(taxonomic.count).toBe(0);
+		expect(taxonomic.verdict).toBe("Strong");
+
+		const probablyResult = analyzeAuthority(
+			"This would probably need extra testing before launch.",
+			"en",
+		);
+		expect(probablyResult.matches.map((m) => m.text)).toEqual(["probably"]);
+		expect(probablyResult.count).toBe(1);
+	});
 });

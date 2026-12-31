@@ -358,5 +358,18 @@ describe("classifyBvsSentence (4-label WASM NLI + deterministic fusion)", () => 
 			"en",
 		);
 		expect(enVerbGuard.specHits).toBe(0);
+
+		// Engineering & medical hardware specs (voltage, MPPT, IP65, baud, IEC, kalibrasyon)
+		const inverterSpec = analyzeBvsSentenceDeterministic(
+			"The inverter accepts 600 V DC input across dual MPPT trackers with IP65 ingress protection and 9600 baud Modbus RS485 telemetry.",
+			"en",
+		);
+		expect(inverterSpec.specHits).toBeGreaterThanOrEqual(5);
+
+		const medSpec = analyzeBvsSentenceDeterministic(
+			"Kalibrasyon prosedürü IEC 60601-1 standardına göre 1000 Hz örnekleme hızında uygulanır.",
+			"tr",
+		);
+		expect(medSpec.specHits).toBeGreaterThanOrEqual(3);
 	});
 });

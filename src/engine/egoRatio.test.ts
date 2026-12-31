@@ -89,12 +89,22 @@ describe("analyzeEgoRatio", () => {
 		expect(balanced.readerCount).toBe(2);
 		expect(balanced.statDisplay).toBe("2:2 I/We:You");
 
-		// Slash-separated single-letter acronyms (I/O, U/I) must not count as sender pronoun "I"
+		// Slash-separated single-letter acronyms (I/O, U/I), uppercase "US", and Roman numeral "I" must not misfire
 		const techAcronym = analyzeEgoRatio(
 			"Vacuum workers throttle I/O bandwidth at 200 MB/s while keeping U/I latency low.",
 		);
 		expect(techAcronym.verdict).toBe("No pronouns");
 		expect(techAcronym.senderCount).toBe(0);
+
+		const usAndRoman = analyzeEgoRatio(
+			"Phase I ships across the US and Canada. Part I covers architecture.",
+		);
+		expect(usAndRoman.verdict).toBe("No pronouns");
+		expect(usAndRoman.senderCount).toBe(0);
+
+		const trDeki = analyzeEgoRatio("Ürünlerimizdeki hataları çözdük.");
+		expect(trDeki.matches.map((m) => m.text)).toEqual(["Ürünlerimizdeki"]);
+		expect(trDeki.senderPluralCount).toBe(1);
 	});
 
 	it("weights opening 3 sentences more heavily than later body sentences", () => {

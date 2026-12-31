@@ -8,12 +8,12 @@ export const NLI_MODEL_ID =
 	"onnx-community/multilingual-MiniLMv2-L6-mnli-xnli-ONNX";
 
 export const SPAM_NLI_CANDIDATE_LABELS = [
-	"a get-rich-quick scam or urgent threat",
-	"software documentation, business copy, or a meeting notice",
+	"asks for a password, bank card, or promises free cash prizes",
+	"describes a product, work update, report, or personal story",
 ] as const;
 
 export const SPAM_NLI_RISKY_LABEL = SPAM_NLI_CANDIDATE_LABELS[0];
-export const SPAM_NLI_HYPOTHESIS_TEMPLATE = "This text is {}.";
+export const SPAM_NLI_HYPOTHESIS_TEMPLATE = "This text {}.";
 
 export const BVS_NLI_BENEFIT_LABEL =
 	"helps the customer save time, feel better, or achieve faster results";

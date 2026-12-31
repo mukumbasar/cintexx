@@ -13,7 +13,7 @@ import {
 	type FlattenedHighlightSegment,
 } from "../../engine/editorHighlights";
 import { estimateReadingTime } from "../../engine/readingTime";
-import { detectLanguage } from "../../engine/textHelpers";
+import { detectLanguage, hasLetters } from "../../engine/textHelpers";
 import { debounce } from "../../services/debounce";
 import { EDITOR_PERSIST_DEBOUNCE_MS } from "../../services/editorStorage";
 import {
@@ -109,10 +109,10 @@ export function CopyEditorPanel() {
 	}, []);
 
 	const readingTime = useMemo(() => estimateReadingTime(copyText), [copyText]);
-	const hasCopy = copyText.trim().length > 0;
+	const hasAlphabeticCopy = useMemo(() => hasLetters(copyText), [copyText]);
 	const detectedLanguage = useMemo(
-		() => (hasCopy ? detectLanguage(copyText) : null),
-		[copyText, hasCopy],
+		() => (hasAlphabeticCopy ? detectLanguage(copyText) : null),
+		[copyText, hasAlphabeticCopy],
 	);
 	const languageDisplay =
 		detectedLanguage === null

@@ -97,6 +97,37 @@ export interface UiTranslations {
 		readonly toneHeading: string;
 		readonly targetPrefix: string;
 		readonly tonePlaceholder: string;
+		readonly copyReportButton: string;
+		readonly copyReportAriaLabel: string;
+		readonly copyReportCopied: string;
+		readonly copyReportFailed: string;
+		readonly copyReportEmptyTitle: string;
+		readonly copyReportPendingTitle: string;
+		readonly copyReportReadyTitle: string;
+	};
+	readonly exportReport: {
+		readonly title: string;
+		readonly originalCopyHeading: string;
+		readonly overviewHeading: string;
+		readonly detectedLanguageLabel: string;
+		readonly wordCountLabel: string;
+		readonly readingTimeLabel: string;
+		readonly targetToneLabel: string;
+		readonly toneAlignmentHeading: string;
+		readonly verdictLabel: string;
+		readonly alignmentScoreLabel: string;
+		readonly detectedVoiceLabel: string;
+		readonly diagnosticDriverLabel: string;
+		readonly voiceBreakdownLabel: string;
+		readonly metricsHeading: string;
+		readonly flaggedLabel: string;
+		readonly anchorsLabel: string;
+		readonly buzzwordsLabel: string;
+		readonly longSentencesLabel: string;
+		readonly claimsLabel: string;
+		readonly benefitClaimLabel: string;
+		readonly specClaimLabel: string;
+		readonly possibleTag: string;
 	};
 	readonly footer: {
 		readonly disclaimerLabel: string;
@@ -194,6 +225,37 @@ const EN_TRANSLATIONS: UiTranslations = {
 		targetPrefix: "Target",
 		tonePlaceholder:
 			"Tone synthesis across all 8 copy metrics will appear here.",
+		copyReportButton: "Copy Report",
+		copyReportAriaLabel: "Copy text and analysis report",
+		copyReportCopied: "Copied",
+		copyReportFailed: "Copy failed",
+		copyReportEmptyTitle: "Enter copy to copy the analysis report",
+		copyReportPendingTitle: "Wait for analysis to finish before copying",
+		copyReportReadyTitle: "Copy draft and full diagnostics as formatted text",
+	},
+	exportReport: {
+		title: "cintexx — Copy Analysis Report",
+		originalCopyHeading: "Original Copy",
+		overviewHeading: "Overview",
+		detectedLanguageLabel: "Detected Language",
+		wordCountLabel: "Word Count",
+		readingTimeLabel: "Reading Time",
+		targetToneLabel: "Target Tone",
+		toneAlignmentHeading: "Tone Alignment",
+		verdictLabel: "Verdict",
+		alignmentScoreLabel: "Alignment Score",
+		detectedVoiceLabel: "Detected Voice",
+		diagnosticDriverLabel: "Driver",
+		voiceBreakdownLabel: "Profile Breakdown",
+		metricsHeading: "Copy Metrics (8)",
+		flaggedLabel: "Flagged",
+		anchorsLabel: "Anchors",
+		buzzwordsLabel: "Buzzwords",
+		longSentencesLabel: "Long sentences",
+		claimsLabel: "Classified sentences",
+		benefitClaimLabel: "Benefit",
+		specClaimLabel: "Spec",
+		possibleTag: "possible",
 	},
 	footer: {
 		disclaimerLabel: "Disclaimer:",
@@ -389,6 +451,39 @@ const TR_TRANSLATIONS: UiTranslations = {
 		targetPrefix: "Hedef",
 		tonePlaceholder:
 			"8 metin metriğinin tamamından elde edilen ton sentezi burada görünecektir.",
+		copyReportButton: "Raporu Kopyala",
+		copyReportAriaLabel: "Metni ve analiz raporunu kopyala",
+		copyReportCopied: "Kopyalandı",
+		copyReportFailed: "Kopyalanamadı",
+		copyReportEmptyTitle: "Analiz raporunu kopyalamak için metin girin",
+		copyReportPendingTitle:
+			"Kopyalamadan önce analizin tamamlanmasını bekleyin",
+		copyReportReadyTitle:
+			"Taslağı ve tüm analiz sonuçlarını metin olarak kopyala",
+	},
+	exportReport: {
+		title: "cintexx — Metin Analiz Raporu",
+		originalCopyHeading: "Orijinal Metin",
+		overviewHeading: "Genel Bakış",
+		detectedLanguageLabel: "Algılanan Dil",
+		wordCountLabel: "Kelime Sayısı",
+		readingTimeLabel: "Okuma Süresi",
+		targetToneLabel: "Hedef Ton",
+		toneAlignmentHeading: "Ton Uyumu",
+		verdictLabel: "Sonuç",
+		alignmentScoreLabel: "Uyum Skoru",
+		detectedVoiceLabel: "Algılanan Ses",
+		diagnosticDriverLabel: "Ana Etken",
+		voiceBreakdownLabel: "Profil Dağılımı",
+		metricsHeading: "Metin Metrikleri (8)",
+		flaggedLabel: "İşaretlenenler",
+		anchorsLabel: "Somut veriler",
+		buzzwordsLabel: "Klişeler",
+		longSentencesLabel: "Uzun cümleler",
+		claimsLabel: "Sınıflandırılan cümleler",
+		benefitClaimLabel: "Fayda",
+		specClaimLabel: "Özellik",
+		possibleTag: "olası",
 	},
 	footer: {
 		disclaimerLabel: "Sorumluluk Reddi:",

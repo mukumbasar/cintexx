@@ -834,4 +834,14 @@ describe("CopyEditorPanel", () => {
 		expect(undoButton).toHaveTextContent("Geri Al");
 		expect(clearButton).toHaveTextContent("Temizle");
 	});
+
+	it("displays '—' for detected language when input contains only punctuation, numbers, or emojis", () => {
+		act(() => {
+			useAppStore.getState().setCopyText("!!! 12345 ... 🚀🔥");
+		});
+		render(<CopyEditorPanel />);
+		expect(screen.getByTestId("language-detection-value")).toHaveTextContent(
+			"—",
+		);
+	});
 });

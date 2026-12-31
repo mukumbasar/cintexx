@@ -448,4 +448,50 @@ describe("createNliWorkerHandler", () => {
 			result: { verdict: "Flat intro", statDisplay: "—" },
 		});
 	});
+
+	it("skips semantic spam ML on ultra-short (< 4 word) greetings like 'Merhaba' or 'Hello'", async () => {
+		const posted: WorkerToMainMessage[] = [];
+		const calledCandidates: Array<readonly string[]> = [];
+		const mockClassify = vi.fn<ZeroShotClassifierFn>(
+			async (_input, candidateLabels) => {
+				calledCandidates.push(candidateLabels);
+				if (candidateLabels === TONE_NLI_CANDIDATE_LABELS) {
+					return {
+						labels: [...TONE_NLI_CANDIDATE_LABELS],
+						scores: [0.3, 0.25, 0.2, 0.25],
+					};
+				}
+				return {
+					labels: [...candidateLabels],
+					scores: candidateLabels.map(() => 0.5),
+				};
+			},
+		);
+
+		const handler = createNliWorkerHandler({
+			loadClassifier: async () => mockClassify,
+			postMessage: (msg) => posted.push(msg),
+		});
+
+		await handler.handleMessage({ type: "init" });
+		posted.length = 0;
+
+		await handler.handleMessage({
+			type: "analyze",
+			requestId: 1,
+			text: "Merhaba",
+			language: "tr",
+		});
+
+		expect(calledCandidates).not.toContain(SPAM_NLI_CANDIDATE_LABELS);
+		expect(posted[0]).toMatchObject({
+			type: "spam-result",
+			requestId: 1,
+			result: {
+				verdict: "Clean",
+				semanticConfidence: null,
+				statDisplay: "0 triggers",
+			},
+		});
+	});
 });

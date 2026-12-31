@@ -99,9 +99,16 @@ const POSTFIX_PERCENT_REGEX = new RegExp(
 
 /**
  * Postfix currency (`500 TL`, `1.500 TL`, `500 TL'ye`, `250₺`, `50 USD`, `100 EUR`, `1.200 lira`).
+ * Keeps ISO currency codes (`TL`, `TRY`, `USD`, `EUR`, `GBP`) case-sensitive so lowercase
+ * English `"1 try"` / `"3 try"` is never misclassified as Turkish Lira (`TRY`).
  */
-const POSTFIX_CURRENCY_REGEX = new RegExp(
-	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}(?:[kKmMbB](?![\p{L}\p{N}]))?[ \t]*(?:TL|TRY|USD|EUR|GBP|₺|\$|€|£|lira|dolar|euro)(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
+const POSTFIX_CURRENCY_CODE_REGEX = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}(?:[kKmMbB](?![\p{L}\p{N}]))?[ \t]*(?:TL|TRY|USD|EUR|GBP|₺|\$|€|£)(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
+	"gu",
+);
+
+const POSTFIX_CURRENCY_WORD_REGEX = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}(?:[kKmMbB](?![\p{L}\p{N}]))?[ \t]*(?:lira|dolar|euro)(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
 	"giu",
 );
 
@@ -353,7 +360,7 @@ const TR_MULTI_WORD_BUZZWORDS: readonly MultiWordPattern[] = [
 	},
 ];
 
-/** Exact-match Turkish single-word buzzwords (invariable adjectives/adverbs/determiners). */
+/** Exact-match Turkish single-word buzzwords (invariable adjectives/adverbs/determiners and front-vowel `şey` forms, avoiding false positives like `şeytan`). */
 const TR_EXACT_SINGLE_BUZZWORDS: ReadonlySet<string> = new Set([
 	"bazı",
 	"birçok",
@@ -365,12 +372,26 @@ const TR_EXACT_SINGLE_BUZZWORDS: ReadonlySet<string> = new Set([
 	"inovatif",
 	"oldukça",
 	"stratejik",
+	"şey",
+	"şeyde",
+	"şeyden",
+	"şeye",
+	"şeyi",
+	"şeyin",
+	"şeyle",
+	"şeyler",
+	"şeylerde",
+	"şeylerden",
+	"şeylere",
+	"şeyleri",
+	"şeylerin",
+	"şeylerle",
 ]);
 
 /**
  * Inflectable Turkish single-word buzzword stems matched with standard Turkish
  * nominal/adjectival suffixes (e.g., `çözümler`, `çözümümüz`, `ekosistemde`,
- * `sürdürülebilirlik`, `verimliliği`, `şeyler`).
+ * `sürdürülebilirlik`, `verimliliği`).
  */
 const TR_SUFFIX_AWARE_SINGLE_STEMS: readonly string[] = [
 	"sürdürülebilir",
@@ -384,7 +405,6 @@ const TR_SUFFIX_AWARE_SINGLE_STEMS: readonly string[] = [
 	"dinamik",
 	"çözüm",
 	"esnek",
-	"şey",
 ];
 
 /**
@@ -474,7 +494,8 @@ function extractConcreteAnchors(text: string): SensoryConcreteMatch[] {
 	collectRegexAnchors(text, PREFIX_CURRENCY_REGEX, "currency", rawSpans);
 	collectRegexAnchors(text, PREFIX_PERCENT_REGEX, "percentage", rawSpans);
 	collectRegexAnchors(text, POSTFIX_PERCENT_REGEX, "percentage", rawSpans);
-	collectRegexAnchors(text, POSTFIX_CURRENCY_REGEX, "currency", rawSpans);
+	collectRegexAnchors(text, POSTFIX_CURRENCY_CODE_REGEX, "currency", rawSpans);
+	collectRegexAnchors(text, POSTFIX_CURRENCY_WORD_REGEX, "currency", rawSpans);
 	collectRegexAnchors(text, NUMBER_TIMEFRAME_REGEX, "timeframe", rawSpans);
 	collectRegexAnchors(
 		text,

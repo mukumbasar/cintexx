@@ -278,4 +278,65 @@ describe("evaluateToneAlignment", () => {
 		expect(corporateDrop).toBeGreaterThan(technicalDrop);
 		expect(technicalDrop).toBeGreaterThan(0);
 	});
+
+	it("applies the Spam risk cap to Casual as well and uses per-language priors + single-claim BvS dampening", () => {
+		const casualVoice = calibrateToneVoice({
+			Casual: 0.45,
+			Corporate: 0.15,
+			Sales: 0.2,
+			Technical: 0.2,
+		});
+		const spammyCasual = evaluateToneAlignment("Casual", casualVoice, {
+			egoRatio: "You-led",
+			authority: "Strong",
+			passiveVoice: "Active",
+			sensoryConcrete: "Neutral",
+			readability: "Easy",
+			spam: "Spam risk",
+			benefitVsSpec: "No claims",
+			openingHook: "Flat intro",
+		});
+		expect(spammyCasual.spamCapApplied).toBe(true);
+		expect(spammyCasual.alignmentScore).toBeLessThanOrEqual(
+			TONE_SPAM_RISK_SCORE_CAP,
+		);
+		expect(spammyCasual.verdict).not.toBe("Matches");
+		expect(spammyCasual.driver.kind).toBe("spam-guard");
+
+		// Turkish raw NLI has a higher Technical baseline (~0.45) and lower Casual baseline (~0.085);
+		// per-language priors recover Casual on a Turkish personal note.
+		const trCasualVoice = calibrateToneVoice(
+			{ Casual: 0.17, Corporate: 0.21, Sales: 0.22, Technical: 0.4 },
+			"Dün akşam yağmurda eve yürürken sıcak çay demledim.",
+			"tr",
+		);
+		expect(trCasualVoice.dominantProfile).toBe("Casual");
+
+		// Single-sentence BvS Spec-heavy dampens the Technical structural swing compared to multi-claim Spec-heavy
+		const singleClaim = evaluateToneAlignment("Casual", trCasualVoice, {
+			egoRatio: "No pronouns",
+			authority: "Strong",
+			passiveVoice: "Active",
+			sensoryConcrete: "Neutral",
+			readability: "Easy",
+			spam: "Clean",
+			benefitVsSpec: "Spec-heavy",
+			openingHook: "Flat intro",
+			bvsClaimCount: 1,
+		});
+		const multiClaim = evaluateToneAlignment("Casual", trCasualVoice, {
+			egoRatio: "No pronouns",
+			authority: "Strong",
+			passiveVoice: "Active",
+			sensoryConcrete: "Neutral",
+			readability: "Easy",
+			spam: "Clean",
+			benefitVsSpec: "Spec-heavy",
+			openingHook: "Flat intro",
+			bvsClaimCount: 4,
+		});
+		expect(singleClaim.percentages.Technical).toBeLessThan(
+			multiClaim.percentages.Technical,
+		);
+	});
 });

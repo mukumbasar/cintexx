@@ -207,4 +207,39 @@ describe("prepareSpamMlInput & combineSpamSignals", () => {
 		expect(pendingMl.verdict).toBe("Clean");
 		expect(pendingMl.statDisplay).toBe("0 triggers");
 	});
+
+	it("ignores common tech/business/TR acronyms, legit HR/return phrasing, catches full-row key-mashes, and preserves word-flooding priority", () => {
+		for (const legitCopy of [
+			"Deploy to AWS GCP with OAUTH, DOCKER, GITHUB, OPENAI, HIPAA, and GRAPHQL.",
+			"Track ARR MRR and CAC LTV metrics in our LLM RAG dashboard.",
+			"TÜBİTAK, İŞKUR, KOBİ ve BDDK destekli proje başvurusu.",
+			"Order now with a 30-day risk-free return policy.",
+			"Apply now for our Amsterdam team. Son gün Cuma, hemen başvur.",
+		]) {
+			const result = analyzeSpamDeterministic(legitCopy);
+			expect(
+				result.verdict,
+				`Unexpected spam trigger for: "${legitCopy}"`,
+			).toBe("Clean");
+			expect(result.triggerCount).toBe(0);
+		}
+
+		// Full-row sliding keyboard mashes are flagged as gibberish-spam
+		const rowMash = analyzeSpamDeterministic(
+			"Check qwertyuiop and asdfghjkl today.",
+		);
+		expect(rowMash.verdict).toBe("Spam risk");
+		expect(rowMash.matches.map((m) => m.text)).toEqual([
+			"qwertyuiop",
+			"asdfghjkl",
+		]);
+
+		// Word repetition must not be shadowed by overlapping 2-word spam phrases ("buy now")
+		const flooding = analyzeSpamDeterministic("buy buy buy now now now");
+		expect(flooding.verdict).toBe("Spam risk");
+		expect(flooding.matches.map((m) => m.text)).toEqual([
+			"buy buy buy",
+			"now now now",
+		]);
+	});
 });

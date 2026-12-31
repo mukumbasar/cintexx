@@ -231,4 +231,19 @@ describe("scoreOpeningHook", () => {
 		expect(safe.verdict).toBe("Flat intro");
 		expect(Number.isFinite(safe.confidencePercent)).toBe(true);
 	});
+
+	it("guards against keyboard-mash and word-flooding gibberish hallucinating a Promise/Pain hook", () => {
+		const mash = prepareOpeningHook(
+			"asdasdasd qwertyuiop asdfghjkl dsdasdasdasd test test test",
+		);
+		if (mash === null) {
+			throw new Error("Expected mash prepared opener");
+		}
+		const result = scoreOpeningHook(
+			mash,
+			{ pain: 0.1, promise: 0.92, flat: 0.05 },
+			"en",
+		);
+		expect(result.verdict).toBe("Flat intro");
+	});
 });

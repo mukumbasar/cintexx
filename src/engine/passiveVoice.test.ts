@@ -237,4 +237,53 @@ describe("analyzePassiveVoice", () => {
 		expect(heavy.verdict).toBe("Passive-heavy");
 		expect(heavy.statDisplay).toBe("2 passive");
 	});
+
+	it("avoids English possessive 's, active perfect 's, and LED acronym false positives while matching 'was left'", () => {
+		for (const activeEn of [
+			"Today's updated pricing gives you full control.",
+			"Google's advanced search powers the app.",
+			"The company's automated workflow saves hours.",
+			"She's built it from scratch.",
+			"He's written three books and sent emails.",
+			"He's written 3 books this year.",
+			"The screen is LED and very bright.",
+		]) {
+			const result = analyzePassiveVoice(activeEn, "en");
+			expect(result.count, `Unexpected passive hit for: "${activeEn}"`).toBe(0);
+			expect(result.verdict).toBe("Active");
+		}
+
+		const leftPassive = analyzePassiveVoice(
+			"The issue was left unresolved.",
+			"en",
+		);
+		expect(leftPassive.matches.map((m) => m.text)).toEqual(["was left"]);
+	});
+
+	it("excludes lexicalized Turkish -abilir/-ilir adjectives and copula nouns while matching -yormuş/-rmış/-mıştım/-ecektik passives", () => {
+		for (const activeTr of [
+			"Güvenilir, sürdürülebilir, ölçeklenebilir, erişilebilir, taşınabilir, yenilenebilir ve anlaşılır çözümler.",
+			"Özelleştirilebilir raporlar ve inanılmaz hız.",
+			"Bu konuda tamamen emindim, ortam çok sakindi ve hava şirindi.",
+			"Eski bir çalışandı, iyi bir patrondu ve geniş bir restorandı.",
+			"Trafik tıkandı, gerçektendi, öncedendi, içindi ve sabırsızlandı.",
+		]) {
+			const result = analyzePassiveVoice(activeTr, "tr");
+			expect(result.count, `Unexpected passive hit for: "${activeTr}"`).toBe(0);
+			expect(result.verdict).toBe("Active");
+		}
+
+		const compoundPassives =
+			"Sipariş dün gönderiliyormuş. Ben dışarıda bırakılmıştım. Biz de bilgilendirilecektik. Çözüm hızla uygulanırmış.";
+		const passiveResult = analyzePassiveVoice(compoundPassives, "tr");
+		expect(passiveResult.matches.map((m) => m.text)).toEqual([
+			"gönderiliyormuş",
+			"bırakılmıştım",
+			"bilgilendirilecektik",
+			"uygulanırmış",
+		]);
+		for (const match of passiveResult.matches) {
+			expect(compoundPassives.slice(match.start, match.end)).toBe(match.text);
+		}
+	});
 });

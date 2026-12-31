@@ -1,4 +1,11 @@
-import { type ChangeEvent, useMemo } from "react";
+import {
+	type ChangeEvent,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { AUTHORITY_METRIC_ID, analyzeAuthority } from "../../engine/authority";
 import { BENEFIT_VS_SPEC_METRIC_ID } from "../../engine/benefitVsSpec";
 import {
@@ -15,6 +22,7 @@ import {
 	analyzeReadability,
 	READABILITY_METRIC_ID,
 } from "../../engine/readability";
+import { estimateReadingTime } from "../../engine/readingTime";
 import {
 	analyzeSensoryConcrete,
 	SENSORY_CONCRETE_METRIC_ID,
@@ -24,8 +32,12 @@ import {
 	combineSpamSignals,
 	SPAM_METRIC_ID,
 } from "../../engine/spam";
-import { detectLanguage } from "../../engine/textHelpers";
+import { detectLanguage, hasLetters } from "../../engine/textHelpers";
 import { evaluateToneAlignment } from "../../engine/toneAlignment";
+import {
+	copyTextToClipboard,
+	formatCopyAnalysisReport,
+} from "../../services/analysisExport";
 import {
 	type CopyMetricId,
 	formatAuthorityStat,
@@ -109,10 +121,15 @@ export function ParametersPanel() {
 
 	const t = getUiTranslations(uiLanguage);
 	const hasCopy = copyText.trim().length > 0;
+	const hasAlphabeticCopy = useMemo(() => hasLetters(copyText), [copyText]);
+	const readingTime = useMemo(() => estimateReadingTime(copyText), [copyText]);
 	const detectedLanguage = useMemo(
 		() => (hasCopy ? detectLanguage(copyText) : undefined),
 		[copyText, hasCopy],
 	);
+	const displayDetectedLanguage = hasAlphabeticCopy
+		? (detectedLanguage ?? null)
+		: null;
 	const egoRatio = useMemo(
 		() => (hasCopy ? analyzeEgoRatio(copyText, detectedLanguage) : null),
 		[copyText, detectedLanguage, hasCopy],
@@ -191,6 +208,8 @@ export function ParametersPanel() {
 			spam: spamResult.verdict,
 			benefitVsSpec: benefitVsSpecResult.verdict,
 			openingHook: openingHookResult.verdict,
+			bvsClaimCount:
+				benefitVsSpecResult.benefitCount + benefitVsSpecResult.specCount,
 		});
 	}, [
 		hasCopy,
@@ -210,6 +229,116 @@ export function ParametersPanel() {
 		targetTone,
 	]);
 
+	const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">(
+		"idle",
+	);
+	const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	useEffect(() => {
+		return () => {
+			if (copyResetTimerRef.current !== null) {
+				clearTimeout(copyResetTimerRef.current);
+			}
+		};
+	}, []);
+
+	// Reset feedback badge when copy text or UI language changes
+	useEffect(() => {
+		void copyText;
+		void uiLanguage;
+		if (copyResetTimerRef.current !== null) {
+			clearTimeout(copyResetTimerRef.current);
+			copyResetTimerRef.current = null;
+		}
+		setCopyStatus("idle");
+	}, [copyText, uiLanguage]);
+
+	const canCopyReport =
+		hasCopy &&
+		!isAnalyzingTone &&
+		toneAlignment !== null &&
+		egoRatio !== null &&
+		authority !== null &&
+		passiveVoice !== null &&
+		sensoryConcrete !== null &&
+		readability !== null &&
+		spamResult !== null &&
+		benefitVsSpecResult !== null &&
+		openingHookResult !== null;
+
+	const handleCopyReport = useCallback(async () => {
+		if (
+			!canCopyReport ||
+			egoRatio === null ||
+			authority === null ||
+			passiveVoice === null ||
+			sensoryConcrete === null ||
+			readability === null ||
+			spamResult === null ||
+			benefitVsSpecResult === null ||
+			openingHookResult === null ||
+			toneAlignment === null
+		) {
+			return;
+		}
+
+		const formattedReport = formatCopyAnalysisReport({
+			copyText,
+			uiLanguage,
+			detectedLanguage: displayDetectedLanguage,
+			readingTime,
+			targetTone,
+			egoRatio,
+			authority,
+			passiveVoice,
+			sensoryConcrete,
+			readability,
+			spam: spamResult,
+			benefitVsSpec: benefitVsSpecResult,
+			openingHook: openingHookResult,
+			toneAlignment,
+		});
+
+		const ok = await copyTextToClipboard(formattedReport);
+		setCopyStatus(ok ? "copied" : "error");
+		if (copyResetTimerRef.current !== null) {
+			clearTimeout(copyResetTimerRef.current);
+		}
+		copyResetTimerRef.current = setTimeout(() => {
+			setCopyStatus("idle");
+			copyResetTimerRef.current = null;
+		}, 2000);
+	}, [
+		canCopyReport,
+		copyText,
+		uiLanguage,
+		displayDetectedLanguage,
+		readingTime,
+		targetTone,
+		egoRatio,
+		authority,
+		passiveVoice,
+		sensoryConcrete,
+		readability,
+		spamResult,
+		benefitVsSpecResult,
+		openingHookResult,
+		toneAlignment,
+	]);
+
+	const copyButtonLabel =
+		copyStatus === "copied"
+			? t.parameters.copyReportCopied
+			: copyStatus === "error"
+				? t.parameters.copyReportFailed
+				: t.parameters.copyReportButton;
+
+	const copyButtonTitle = !hasCopy
+		? t.parameters.copyReportEmptyTitle
+		: !canCopyReport
+			? t.parameters.copyReportPendingTitle
+			: t.parameters.copyReportReadyTitle;
+
 	const handleToneChange = (event: ChangeEvent<HTMLSelectElement>) => {
 		setTargetTone(event.target.value as TargetToneProfile);
 	};
@@ -221,43 +350,89 @@ export function ParametersPanel() {
 			aria-label={t.parameters.sectionAriaLabel}
 			className="flex min-h-0 flex-col gap-5 bg-page lg:sticky lg:top-6 lg:self-start lg:gap-6"
 		>
-			<div className="inline-flex w-fit max-w-full items-center gap-2.5 rounded-full border border-tactile bg-toolbar py-1.5 pr-2 pl-3.5 shadow-tactile">
-				<svg
-					aria-hidden="true"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					strokeWidth="1.75"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					className="h-4 w-4 shrink-0 text-icon"
-				>
-					<line x1="4" x2="10" y1="8" y2="8" />
-					<line x1="14" x2="20" y1="8" y2="8" />
-					<circle cx="12" cy="8" r="2" />
-					<line x1="4" x2="6" y1="16" y2="16" />
-					<line x1="10" x2="20" y1="16" y2="16" />
-					<circle cx="8" cy="16" r="2" />
-				</svg>
-				<label
-					htmlFor="target-tone-profile"
-					className="whitespace-nowrap text-xs font-medium tracking-wide text-ink sm:text-sm"
-				>
-					{t.editor.targetToneLabel}
-				</label>
-				<select
-					id="target-tone-profile"
-					aria-label={t.editor.targetToneAriaLabel}
-					value={targetTone}
-					onChange={handleToneChange}
-					className="cursor-pointer rounded-[12px] border border-tactile bg-active px-3 py-1 text-xs font-semibold text-ink shadow-tactile-sm transition-all focus:outline-none focus:ring-2 focus:ring-accent-ring sm:text-sm"
-				>
-					{TARGET_TONE_PROFILES.map((profile) => (
-						<option key={profile} value={profile}>
-							{t.toneProfiles[profile]}
-						</option>
-					))}
-				</select>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<div className="inline-flex w-fit max-w-full items-center gap-2.5 rounded-full border border-tactile bg-toolbar py-1.5 pr-2 pl-3.5 shadow-tactile">
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.75"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+						className="h-4 w-4 shrink-0 text-icon"
+					>
+						<line x1="4" x2="10" y1="8" y2="8" />
+						<line x1="14" x2="20" y1="8" y2="8" />
+						<circle cx="12" cy="8" r="2" />
+						<line x1="4" x2="6" y1="16" y2="16" />
+						<line x1="10" x2="20" y1="16" y2="16" />
+						<circle cx="8" cy="16" r="2" />
+					</svg>
+					<label
+						htmlFor="target-tone-profile"
+						className="whitespace-nowrap text-xs font-medium tracking-wide text-ink sm:text-sm"
+					>
+						{t.editor.targetToneLabel}
+					</label>
+					<select
+						id="target-tone-profile"
+						aria-label={t.editor.targetToneAriaLabel}
+						value={targetTone}
+						onChange={handleToneChange}
+						className="cursor-pointer rounded-[12px] border border-tactile bg-active px-3 py-1 text-xs font-semibold text-ink shadow-tactile-sm transition-all focus:outline-none focus:ring-2 focus:ring-accent-ring sm:text-sm"
+					>
+						{TARGET_TONE_PROFILES.map((profile) => (
+							<option key={profile} value={profile}>
+								{t.toneProfiles[profile]}
+							</option>
+						))}
+					</select>
+				</div>
+
+				<div className="inline-flex items-center rounded-full border border-tactile bg-toolbar p-1.5 shadow-tactile">
+					<button
+						type="button"
+						data-testid="copy-analysis-report-button"
+						aria-label={t.parameters.copyReportAriaLabel}
+						title={copyButtonTitle}
+						disabled={!canCopyReport}
+						onClick={() => {
+							void handleCopyReport();
+						}}
+						className="inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-tactile bg-active px-3 py-1 text-xs font-semibold text-ink shadow-tactile-sm transition-all hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring disabled:cursor-not-allowed disabled:border-transparent disabled:bg-transparent disabled:opacity-45 disabled:shadow-none sm:text-sm"
+					>
+						{copyStatus === "copied" ? (
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.75"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="h-3.5 w-3.5 shrink-0 text-icon"
+							>
+								<path d="M20 6 9 17l-5-5" />
+							</svg>
+						) : (
+							<svg
+								aria-hidden="true"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.75"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								className="h-3.5 w-3.5 shrink-0 text-icon"
+							>
+								<rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+								<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+							</svg>
+						)}
+						<span className="whitespace-nowrap">{copyButtonLabel}</span>
+					</button>
+				</div>
 			</div>
 
 			<div className="flex flex-col gap-3">

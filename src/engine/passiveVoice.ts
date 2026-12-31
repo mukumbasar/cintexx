@@ -52,7 +52,30 @@ export interface PassiveVoiceResult {
 const PHRASE_GAP_REGEX = /^(?:[ \t]+|[ \t]*\r?\n[ \t]*)$/u;
 const APOSTROPHE_REGEX = /['’]/;
 const EN_REGULAR_ED_REGEX = /^[a-z]{2,}ed$/;
-const EN_AMBIGUOUS_S_CONTRACTION_REGEX = /^[a-z]+'s$/;
+const EN_DIGIT_START_REGEX = /^\d/;
+
+/**
+ * Explicit allowlist of English `'s` contractions that can represent `is` / `has`,
+ * preventing possessive nouns (e.g., `Today's updated`, `Google's advanced`,
+ * `company's automated`) from falsely triggering passive voice.
+ */
+const EN_AMBIGUOUS_S_CONTRACTIONS: ReadonlySet<string> = new Set([
+	"it's",
+	"that's",
+	"there's",
+	"here's",
+	"what's",
+	"who's",
+	"where's",
+	"when's",
+	"how's",
+	"he's",
+	"she's",
+	"everything's",
+	"everyone's",
+	"nothing's",
+	"someone's",
+]);
 
 const EN_BE_AUXILIARIES: ReadonlySet<string> = new Set([
 	"am",
@@ -98,9 +121,30 @@ const EN_DIRECT_OBJECT_STARTERS: ReadonlySet<string> = new Set([
 	"some",
 	"any",
 	"all",
+	"it",
+	"them",
+	"him",
+	"us",
+	"me",
+	"you",
+	"nothing",
+	"everything",
+	"something",
+	"many",
+	"several",
+	"multiple",
+	"more",
+	"most",
+	"two",
+	"three",
+	"four",
+	"five",
+	"six",
+	"seven",
+	"eight",
+	"nine",
+	"ten",
 ]);
-
-const EN_EXCLUDED_S_CONTRACTIONS: ReadonlySet<string> = new Set(["let's"]);
 
 const EN_PASSIVE_ADVERBS: ReadonlySet<string> = new Set([
 	"not",
@@ -233,6 +277,7 @@ const EN_IRREGULAR_PARTICIPLES: ReadonlySet<string> = new Set([
 	"known",
 	"laid",
 	"led",
+	"left",
 	"lent",
 	"lit",
 	"lost",
@@ -467,6 +512,7 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"sürün",
 	"süzül",
 	"takıl",
+	"tıkan",
 	"tutun",
 	"üzül",
 	"yakın",
@@ -523,6 +569,7 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"öfkelen",
 	"öğren",
 	"özen",
+	"sabırsızlan",
 	"saklan",
 	"seslen",
 	"sinirlen",
@@ -546,7 +593,10 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"akıl",
 	"alan",
 	"altın",
+	"aynen",
+	"balkon",
 	"basın",
+	"bazen",
 	"benden",
 	"bizden",
 	"bugün",
@@ -554,30 +604,43 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"bunun",
 	"buradan",
 	"bütün",
+	"çalışan",
 	"çılgın",
+	"çirkin",
 	"dahil",
 	"dalgın",
 	"değil",
 	"derin",
 	"dolgun",
+	"düğün",
+	"düşman",
+	"düzen",
 	"düzgün",
 	"ekran",
+	"emin",
 	"erken",
 	"etkin",
 	"fosil",
+	"gerçekten",
 	"gönül",
+	"hayran",
 	"hemen",
 	"heyecan",
+	"hüzün",
+	"için",
 	"insan",
 	"kadın",
 	"kalın",
+	"kamyon",
 	"katil",
 	"kendin",
 	"kesin",
 	"keskin",
 	"kısmen",
 	"koşul",
+	"kurban",
 	"memnun",
+	"milyon",
 	"mobil",
 	"mümkün",
 	"nasıl",
@@ -587,27 +650,38 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"ödül",
 	"okul",
 	"olgun",
+	"önceden",
 	"ondan",
 	"onun",
 	"oradan",
 	"oran",
 	"oyun",
 	"özgün",
+	"patron",
+	"pişman",
 	"plan",
 	"profil",
+	"puan",
+	"restoran",
 	"roman",
+	"sakin",
+	"salon",
 	"seçkin",
 	"senden",
 	"senin",
 	"serin",
+	"sezon",
 	"sizden",
 	"sizin",
 	"sorun",
 	"stabil",
+	"şirin",
 	"şundan",
 	"şunun",
 	"tamamen",
 	"tatil",
+	"telefon",
+	"tütün",
 	"ürün",
 	"üstün",
 	"uygun",
@@ -617,12 +691,34 @@ const TR_EXCLUDED_PASSIVE_STEMS: ReadonlySet<string> = new Set([
 	"yalan",
 	"yarın",
 	"yaygın",
+	"yeniden",
 	"yetkin",
 	"yoğun",
 	"yorgun",
 	"zaman",
 	"zaten",
 	"zengin",
+]);
+
+/**
+ * High-frequency lexicalized Turkish adjectives derived from historical passive
+ * forms that function purely as adjectives in copywriting rather than passive
+ * clauses (their finite past/progressive forms like `güvenildi`, `sürdürüldü`,
+ * `ölçeklendi`, `anlaşıldı`, `inanıldı` still match cleanly).
+ */
+const TR_EXCLUDED_PASSIVE_WORDS: ReadonlySet<string> = new Set([
+	"anlaşılır",
+	"dayanılmaz",
+	"erişilebilir",
+	"güvenilir",
+	"inanılmaz",
+	"kaçınılmaz",
+	"ölçeklenebilir",
+	"özelleştirilebilir",
+	"sürdürülebilir",
+	"taşınabilir",
+	"vazgeçilmez",
+	"yenilenebilir",
 ]);
 
 /**
@@ -644,17 +740,17 @@ const TR_PASSIVE_PATTERNS: readonly RegExp[] = [
 	// Definite past (-DI)
 	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:a?ma|e?me|abil|ebil)?(?:dı|di|du|dü)(?:m|n|k|nız|niz|nuz|nüz|lar|ler)?$/u,
 	// Evidential past (-mIş)
-	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:a?ma|e?me|abil|ebil)?(?:mış|miş|muş|müş)(?:tır|tir|tur|tür|tı|ti|tu|tü|sa|se|ım|im|um|üm|sın|sin|sun|sün|ız|iz|uz|üz|sınız|siniz|sunuz|sünüz|lar|ler)?$/u,
+	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:a?ma|e?me|abil|ebil)?(?:mış|miş|muş|müş)(?:tır|tir|tur|tür|tı|ti|tu|tü|tım|tim|tum|tüm|tın|tin|tun|tün|tık|tik|tuk|tük|tınız|tiniz|tunuz|tünüz|tılar|tiler|tular|tüler|sa|se|ım|im|um|üm|sın|sin|sun|sün|ız|iz|uz|üz|sınız|siniz|sunuz|sünüz|lar|ler)?$/u,
 	// Present continuous (-Iyor)
-	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:ıyor|iyor|uyor|üyor)|(?:a?mı|e?mi)yor|(?:abil|ebil)iyor)(?:du|dum|dun|duk|dunuz|dular|dur|sa|sam|san|sak|sanız|salar|um|sun|uz|sunuz|lar)?$/u,
+	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:ıyor|iyor|uyor|üyor)|(?:a?mı|e?mi)yor|(?:abil|ebil)iyor)(?:du|dum|dun|duk|dunuz|dular|dur|muş|muşum|muşsun|muşuz|muşsunuz|muşlar|muştur|sa|sam|san|sak|sanız|salar|um|sun|uz|sunuz|lar)?$/u,
 	// Formal progressive (-mAktA)
 	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:ma|me)?(?:makta|mekte)(?:dır|dir|ydı|ydi|ysa|yse|yım|yim|sın|sin|yız|yiz|sınız|siniz|lar|ler)?$/u,
 	// Future (-(y)AcAk)
-	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:acak|ecek)|(?:a?ma|e?me)(?:yacak|yecek)|(?:abil|ebil)ecek)(?:tır|tir|tı|ti|sa|se|lar|ler|sın|sin|sınız|siniz)?$/u,
+	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:acak|ecek)|(?:a?ma|e?me)(?:yacak|yecek)|(?:abil|ebil)ecek)(?:tır|tir|tı|ti|tım|tim|tın|tin|tık|tik|tınız|tiniz|tılar|tiler|mış|miş|sa|se|lar|ler|sın|sin|sınız|siniz)?$/u,
 	// Future 1st-person softened (-(y)AcAğ-)
 	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:acağ|eceğ)|(?:a?ma|e?me)(?:yacağ|yeceğ)|(?:abil|ebil)eceğ)(?:ım|im|ız|iz)$/u,
 	// Aorist positive & passive-ability (-Ir / -Abilir / -mAyAbilir)
-	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:ır|ir|ur|ür)|(?:abil|ebil|a?mayabil|e?meyebil)ir)(?:dı|di|du|dü|sa|se|ım|im|um|üm|sın|sin|sun|sün|ız|iz|uz|üz|sınız|siniz|sunuz|sünüz|lar|ler)?$/u,
+	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:(?:ır|ir|ur|ür)|(?:abil|ebil|a?mayabil|e?meyebil)ir)(?:dı|di|du|dü|mış|miş|muş|müş|sa|se|ım|im|um|üm|sın|sin|sun|sün|ız|iz|uz|üz|sınız|siniz|sunuz|sünüz|lar|ler)?$/u,
 	// Aorist negative (-mAz / -AmAz)
 	/^(\p{L}{2,}(?:[ıuü]l|(?<![ae]b)il|[aeıiuü]n))(?:a?ma|e?me)z(?:dı|di|sa|se|sın|sin|sınız|siniz|lar|ler)?$/u,
 	// Necessitative (-mAlI)
@@ -670,10 +766,7 @@ function normalizeEnglishApostrophe(word: string): string {
 }
 
 function isAmbiguousSContraction(normalizedWord: string): boolean {
-	return (
-		EN_AMBIGUOUS_S_CONTRACTION_REGEX.test(normalizedWord) &&
-		!EN_EXCLUDED_S_CONTRACTIONS.has(normalizedWord)
-	);
+	return EN_AMBIGUOUS_S_CONTRACTIONS.has(normalizedWord);
 }
 
 function isEnglishBeAuxiliary(normalizedWord: string): boolean {
@@ -697,7 +790,11 @@ function isEnglishAdverb(normalizedWord: string): boolean {
 
 function classifyEnglishParticiple(
 	normalizedWord: string,
+	rawWord: string,
 ): "en-irregular" | "en-regular-ed" | null {
+	if (rawWord === "LED") {
+		return null;
+	}
 	if (EN_IRREGULAR_PARTICIPLES.has(normalizedWord)) {
 		return "en-irregular";
 	}
@@ -767,7 +864,10 @@ function collectEnglishPassiveMatches(
 				break;
 			}
 
-			const participleKind = classifyEnglishParticiple(currWord);
+			const participleKind = classifyEnglishParticiple(
+				currWord,
+				currToken.text,
+			);
 			if (participleKind !== null) {
 				matchedEndIndex = cursor;
 				matchedSource = participleKind;
@@ -790,7 +890,8 @@ function collectEnglishPassiveMatches(
 			const endToken = tokens[matchedEndIndex];
 
 			// Disambiguate `'s` contractions: skip when the participle is immediately followed
-			// by a direct-object determiner/pronoun (e.g., `She's written a book.` -> active `has`).
+			// by a direct-object determiner, pronoun, quantifier, or number (e.g., `She's written a book.`,
+			// `She's built it.`, `He's written 3 books.` -> active `has`).
 			if (isAmbiguousS && endToken !== undefined) {
 				const followingToken = tokens[matchedEndIndex + 1];
 				const followingWord = normalized[matchedEndIndex + 1];
@@ -798,7 +899,8 @@ function collectEnglishPassiveMatches(
 					followingToken !== undefined &&
 					followingWord !== undefined &&
 					hasContinuousGap(text, endToken, followingToken) &&
-					EN_DIRECT_OBJECT_STARTERS.has(followingWord)
+					(EN_DIRECT_OBJECT_STARTERS.has(followingWord) ||
+						EN_DIGIT_START_REGEX.test(followingWord))
 				) {
 					i = matchedEndIndex + 1;
 					continue;
@@ -827,6 +929,9 @@ function collectEnglishPassiveMatches(
 }
 
 function isTurkishPassiveVerb(normalizedWord: string): boolean {
+	if (TR_EXCLUDED_PASSIVE_WORDS.has(normalizedWord)) {
+		return false;
+	}
 	for (const pattern of TR_PASSIVE_PATTERNS) {
 		const match = pattern.exec(normalizedWord);
 		if (match !== null) {

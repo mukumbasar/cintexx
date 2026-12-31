@@ -33,6 +33,8 @@ const TURKISH_VERB_MARKER_REGEX =
 const TURKISH_STOPWORDS: ReadonlySet<string> = new Set([
 	"ama",
 	"ancak",
+	"basla",
+	"başla",
 	"belki",
 	"ben",
 	"bence",
@@ -69,12 +71,16 @@ const TURKISH_STOPWORDS: ReadonlySet<string> = new Set([
 	"fakat",
 	"galiba",
 	"gibi",
+	"gunaydin",
+	"günaydın",
 	"hem",
+	"hemen",
 	"her",
 	"icin",
 	"için",
 	"ile",
 	"kadar",
+	"kazan",
 	"kendilerimiz",
 	"kendilerimizce",
 	"kendilerimizde",
@@ -123,6 +129,9 @@ const TURKISH_STOPWORDS: ReadonlySet<string> = new Set([
 	"kendinizi",
 	"kendinizin",
 	"kendinizle",
+	"lutfen",
+	"lütfen",
+	"merhaba",
 	"mi",
 	"mı",
 	"misin",
@@ -143,8 +152,11 @@ const TURKISH_STOPWORDS: ReadonlySet<string> = new Set([
 	"olabilir",
 	"olan",
 	"olarak",
+	"saat",
 	"sadece",
 	"sanki",
+	"selam",
+	"selamlar",
 	"sen",
 	"sence",
 	"senin",
@@ -168,10 +180,22 @@ const TURKISH_STOPWORDS: ReadonlySet<string> = new Set([
 	"soyle",
 	"şöyle",
 	"tahminimce",
+	"tesekkur",
+	"teşekkür",
+	"tesekkurler",
+	"teşekkürler",
+	"toplanti",
+	"toplantı",
+	"urun",
+	"ürün",
 	"var",
 	"ve",
 	"veya",
+	"yarin",
+	"yarın",
 	"yok",
+	"zaman",
+	"zamandan",
 ]);
 
 const ENGLISH_STOPWORDS: ReadonlySet<string> = new Set([
@@ -222,7 +246,9 @@ const ABBREVIATIONS: ReadonlySet<string> = new Set([
 	"a.ş",
 	"apt",
 	"av",
+	"ave",
 	"bkz",
+	"blvd",
 	"cad",
 	"co",
 	"corp",
@@ -267,8 +293,19 @@ const ABBREVIATIONS: ReadonlySet<string> = new Set([
 ]);
 
 const DIGIT_REGEX = /^\p{N}$/u;
+const LOWERCASE_LETTER_REGEX = /^\p{Ll}$/u;
+const LETTER_REGEX = /\p{L}/u;
 const WORD_CHAR_OR_DOT_REGEX = /^[\p{L}\p{N}.]$/u;
 const WHITESPACE_REGEX = /^\s$/u;
+const OPENING_DELIMITERS: ReadonlySet<string> = new Set([
+	"(",
+	"[",
+	'"',
+	"'",
+	"“",
+	"‘",
+	"«",
+]);
 const CLOSING_DELIMITERS: ReadonlySet<string> = new Set([
 	'"',
 	"'",
@@ -278,6 +315,10 @@ const CLOSING_DELIMITERS: ReadonlySet<string> = new Set([
 	"]",
 	"»",
 ]);
+
+export function hasLetters(text: string): boolean {
+	return LETTER_REGEX.test(text);
+}
 
 export function normalizeCase(
 	text: string,
@@ -397,11 +438,63 @@ function isAbbreviationBeforeDot(
 	return ABBREVIATIONS.has(lowerTr) || ABBREVIATIONS.has(lowerEn);
 }
 
+function isOrdinalOrListPrefixBeforeDot(
+	text: string,
+	paraStart: number,
+	paraEnd: number,
+	dotIndex: number,
+): boolean {
+	let cursor = dotIndex - 1;
+	while (cursor >= paraStart && DIGIT_REGEX.test(text[cursor] ?? "")) {
+		cursor -= 1;
+	}
+
+	const digitCount = dotIndex - 1 - cursor;
+	if (digitCount < 1 || digitCount > 3) {
+		return false;
+	}
+
+	// Ensure the number is not attached to a preceding letter/dot (e.g., `v1.` or `2.1.`)
+	const charBeforeNumber = cursor >= paraStart ? (text[cursor] ?? "") : "";
+	if (
+		cursor >= paraStart &&
+		!WHITESPACE_REGEX.test(charBeforeNumber) &&
+		!OPENING_DELIMITERS.has(charBeforeNumber)
+	) {
+		return false;
+	}
+
+	// Case 1: Number starts the paragraph/list item (e.g., `1. First item`, `20. yüzyılda`)
+	let leadingCursor = paraStart;
+	while (
+		leadingCursor <= cursor &&
+		WHITESPACE_REGEX.test(text[leadingCursor] ?? "")
+	) {
+		leadingCursor += 1;
+	}
+	if (leadingCursor > cursor) {
+		return true;
+	}
+
+	// Case 2: Followed by whitespace + lowercase letter (Turkish/German ordinals like `2. madde`, `20. yüzyıl`)
+	let nextCursor = dotIndex + 1;
+	while (
+		nextCursor < paraEnd &&
+		WHITESPACE_REGEX.test(text[nextCursor] ?? "")
+	) {
+		nextCursor += 1;
+	}
+	return (
+		nextCursor < paraEnd && LOWERCASE_LETTER_REGEX.test(text[nextCursor] ?? "")
+	);
+}
+
 function findParagraphRanges(
 	text: string,
 ): Array<{ readonly start: number; readonly end: number }> {
 	const ranges: Array<{ readonly start: number; readonly end: number }> = [];
-	const breakRegex = /\r?\n[ \t]*\r?\n+/g;
+	const breakRegex =
+		/\r?\n[ \t]*\r?\n+|\r?\n(?=[ \t]*(?:[-•*]|\d{1,3}[.)])[ \t]+)/g;
 	let cursor = 0;
 
 	for (const match of text.matchAll(breakRegex)) {
@@ -473,6 +566,15 @@ export function splitSentences(text: string): SentenceSpan[] {
 					if (
 						endPunct + 1 < para.end &&
 						isAbbreviationBeforeDot(text, para.start, index)
+					) {
+						index = endPunct + 1;
+						continue;
+					}
+
+					// Numbered list marker or Turkish ordinal (e.g., `1. First item`, `2. madde`, `20. yüzyıl`)
+					if (
+						endPunct + 1 < para.end &&
+						isOrdinalOrListPrefixBeforeDot(text, para.start, para.end, index)
 					) {
 						index = endPunct + 1;
 						continue;

@@ -67,6 +67,7 @@ const EN_WEAKENERS: readonly WeakenerEntry[] = [
 	{ phrase: "might", category: "qualifier" },
 	{ phrase: "perhaps", category: "qualifier" },
 	{ phrase: "possibly", category: "qualifier" },
+	{ phrase: "probably", category: "qualifier" },
 	{ phrase: "arguably", category: "qualifier" },
 	{ phrase: "hopefully", category: "qualifier" },
 	{ phrase: "somewhat", category: "qualifier" },
@@ -127,6 +128,32 @@ const TR_WEAKENERS: readonly WeakenerEntry[] = [
 const PHRASE_GAP_REGEX = /^(?:[ \t]+|[ \t]*\r?\n[ \t]*)$/u;
 
 const APOSTROPHE_REGEX = /['’]/;
+
+/**
+ * Preceding determiners/modifiers indicating a taxonomic noun phrase
+ * (`a new kind of database`, `this sort of workflow`) rather than an
+ * adverbial hedge (`we might sort of try`, `kind of fast`).
+ */
+const EN_TAXONOMIC_MODIFIERS: ReadonlySet<string> = new Set([
+	"a",
+	"an",
+	"another",
+	"any",
+	"certain",
+	"different",
+	"each",
+	"every",
+	"new",
+	"one",
+	"particular",
+	"same",
+	"some",
+	"that",
+	"the",
+	"this",
+	"what",
+	"which",
+]);
 
 /**
  * Structural Turkish `-(y)Abil` + aorist matchers (linear-time, Unicode-aware):
@@ -286,6 +313,15 @@ function collectStaticMatches(
 
 			const entry = bucket.get(candidate);
 			if (entry !== undefined) {
+				// Skip taxonomic noun-phrase uses of "kind of" / "sort of" (e.g., "a new kind of database")
+				if (
+					(candidate === "kind of" || candidate === "sort of") &&
+					tokenIndex > 0 &&
+					hasContinuousPhraseWhitespace(text, tokens, tokenIndex - 1, 2) &&
+					EN_TAXONOMIC_MODIFIERS.has(normalizedTokens[tokenIndex - 1] ?? "")
+				) {
+					continue;
+				}
 				const startToken = tokens[tokenIndex];
 				const endToken = tokens[tokenIndex + length - 1];
 				if (startToken !== undefined && endToken !== undefined) {

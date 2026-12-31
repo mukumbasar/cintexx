@@ -20,8 +20,9 @@ import {
 	analyzeSpamDeterministic,
 	combineSpamSignals,
 	prepareSpamMlInput,
+	SPAM_ML_MIN_WORDS,
 } from "../engine/spam";
-import type { SupportedLanguage } from "../engine/textHelpers";
+import { type SupportedLanguage, tokenizeWords } from "../engine/textHelpers";
 import {
 	buildToneCacheKey,
 	calibrateToneVoice,
@@ -575,21 +576,26 @@ export function createNliWorkerHandler(deps: NliWorkerDependencies) {
 		}
 
 		try {
-			// Step 7: Semantic Spam + Heuristic Fusion
-			const rawSpamOutput = await activeClassifier(
-				mlInput,
-				SPAM_NLI_CANDIDATE_LABELS,
-				{
-					hypothesis_template: SPAM_NLI_HYPOTHESIS_TEMPLATE,
-					multi_label: false,
-				},
-			);
+			// Step 7: Semantic Spam + Heuristic Fusion (skip ML on ultra-short < 4-word fragments)
+			const spamWordCount = tokenizeWords(mlInput).length;
+			let spamScore: number | null = null;
+			if (spamWordCount >= SPAM_ML_MIN_WORDS) {
+				const rawSpamOutput = await activeClassifier(
+					mlInput,
+					SPAM_NLI_CANDIDATE_LABELS,
+					{
+						hypothesis_template: SPAM_NLI_HYPOTHESIS_TEMPLATE,
+						multi_label: false,
+					},
+				);
 
-			if (requestId !== latestRequestId) {
-				return;
+				if (requestId !== latestRequestId) {
+					return;
+				}
+
+				spamScore = extractSpamScore(rawSpamOutput);
 			}
 
-			const spamScore = extractSpamScore(rawSpamOutput);
 			const fusedSpam = combineSpamSignals(deterministic, spamScore);
 
 			deps.postMessage({

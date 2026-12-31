@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	analyzeSpamDeterministic,
 	combineSpamSignals,
@@ -762,5 +762,119 @@ describe("ParametersPanel (Tone Alignment)", () => {
 		expect(screen.getByTestId("tone-detected-voice")).toHaveTextContent(
 			/Algılanan: Satış \(%\d+\)/,
 		);
+	});
+});
+
+describe("ParametersPanel (Copy Report Pill)", () => {
+	beforeEach(() => {
+		resetStore();
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		cleanup();
+	});
+
+	it("stays disabled when empty or analyzing, then copies formatted EN and TR reports with localized confirmation", async () => {
+		const user = userEvent.setup();
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: { writeText },
+		});
+
+		render(<ParametersPanel />);
+
+		const copyButton = screen.getByTestId("copy-analysis-report-button");
+		expect(copyButton).toBeDisabled();
+		expect(copyButton).toHaveTextContent("Copy Report");
+
+		const sample =
+			"Save your team 6 hours every week by automating repetitive status updates. You close deals twice as fast with instant proposals.";
+
+		act(() => {
+			useAppStore.setState({
+				copyText: sample,
+				targetTone: "Sales",
+				isAnalyzingToneVoice: true,
+			});
+		});
+		expect(copyButton).toBeDisabled();
+
+		const spamClean = combineSpamSignals(
+			analyzeSpamDeterministic(sample, "en"),
+			0.08,
+		);
+		const salesVoice = calibrateToneVoice({
+			Casual: 0.16,
+			Corporate: 0.2,
+			Sales: 0.42,
+			Technical: 0.22,
+		});
+
+		act(() => {
+			useAppStore.setState({
+				spamResult: spamClean,
+				spamAnalyzedText: sample,
+				isAnalyzingSpam: false,
+				benefitVsSpecResult: {
+					verdict: "Benefit-led",
+					benefitCount: 2,
+					specCount: 0,
+					evaluatedSentences: 2,
+					benefitPercent: 100,
+					statDisplay: "100% benefit",
+					matches: [
+						{
+							start: 0,
+							end: 74,
+							label: "benefit",
+							text: "Save your team 6 hours every week by automating repetitive status updates.",
+						},
+					],
+				},
+				benefitVsSpecAnalyzedText: sample,
+				isAnalyzingBenefitVsSpec: false,
+				openingHookResult: {
+					verdict: "Promise",
+					confidencePercent: 78,
+					openerSentenceCount: 2,
+					totalSentences: 2,
+					statDisplay: "78% · first 2 of 2 sentences",
+				},
+				openingHookAnalyzedText: sample,
+				isAnalyzingOpeningHook: false,
+				toneVoiceResult: salesVoice,
+				toneVoiceAnalyzedText: sample,
+				isAnalyzingToneVoice: false,
+			});
+		});
+
+		expect(copyButton).toBeEnabled();
+		await user.click(copyButton);
+
+		expect(writeText).toHaveBeenCalledTimes(1);
+		const copiedEn = writeText.mock.calls[0]?.[0] as string;
+		expect(copiedEn).toContain("# cintexx — Copy Analysis Report");
+		expect(copiedEn).toContain(sample);
+		expect(copiedEn).toContain("- Target Tone: Sales");
+		expect(copiedEn).toContain(
+			"- Benefit vs. Spec: Benefit-led (100% benefit)",
+		);
+		expect(copyButton).toHaveTextContent("Copied");
+
+		// Switch UI language to TR -> button translates and copies localized Turkish report
+		act(() => {
+			useAppStore.getState().setUiLanguage("tr");
+		});
+		expect(copyButton).toHaveTextContent("Raporu Kopyala");
+
+		await user.click(copyButton);
+		expect(writeText).toHaveBeenCalledTimes(2);
+		const copiedTr = writeText.mock.calls[1]?.[0] as string;
+		expect(copiedTr).toContain("# cintexx — Metin Analiz Raporu");
+		expect(copiedTr).toContain("- Hedef Ton: Satış");
+		expect(copiedTr).toContain("## Metin Metrikleri (8)");
+		expect(copyButton).toHaveTextContent("Kopyalandı");
 	});
 });

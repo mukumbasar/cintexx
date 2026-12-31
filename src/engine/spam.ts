@@ -13,6 +13,9 @@ export const SPAM_METRIC_LABEL = "Spam";
 /** Maximum character length sent to the multilingual NLI worker for whole-document spam classification. */
 export const SPAM_ML_MAX_CHARS = 1500;
 
+/** Minimum word count required before running whole-document semantic spam NLI (prevents noisy short-greeting false positives). */
+export const SPAM_ML_MIN_WORDS = 4;
+
 /** Debounce interval (ms) for triggering ML spam inference after typing stops. */
 export const SPAM_ML_DEBOUNCE_MS = 500;
 
@@ -86,12 +89,17 @@ const VERDICT_SEVERITY: ReadonlyMap<SpamVerdict, number> = new Map([
 const IGNORED_ACRONYMS: ReadonlySet<string> = new Set([
 	"AI",
 	"API",
+	"ARR",
 	"ATM",
+	"AWS",
 	"B2B",
 	"B2C",
+	"BDDK",
+	"CAC",
 	"CDN",
 	"CEO",
 	"CFO",
+	"CHANGELOG",
 	"CLI",
 	"CPU",
 	"CRM",
@@ -100,6 +108,7 @@ const IGNORED_ACRONYMS: ReadonlySet<string> = new Set([
 	"CTA",
 	"CTO",
 	"DNS",
+	"DOCKER",
 	"EFT",
 	"EN",
 	"ERP",
@@ -108,8 +117,12 @@ const IGNORED_ACRONYMS: ReadonlySet<string> = new Set([
 	"FAQ",
 	"FPS",
 	"GBP",
+	"GCP",
 	"GDPR",
+	"GITHUB",
 	"GPU",
+	"GRAPHQL",
+	"HIPAA",
 	"HR",
 	"HTML",
 	"HTTP",
@@ -120,38 +133,60 @@ const IGNORED_ACRONYMS: ReadonlySet<string> = new Set([
 	"IP",
 	"ISO",
 	"IT",
+	"İŞKUR",
 	"JSON",
+	"JWT",
 	"KDV",
+	"KMS",
+	"KOBİ",
 	"KPI",
 	"KVKK",
 	"LLC",
+	"LLM",
 	"LTD",
+	"LTV",
+	"MFA",
 	"ML",
+	"MRR",
 	"MVP",
 	"NLI",
+	"NPS",
+	"OAUTH",
+	"OIDC",
 	"OKR",
 	"ONNX",
+	"OPENAI",
 	"OS",
+	"PCI",
 	"PDF",
 	"PIN",
 	"PR",
 	"QA",
+	"RAG",
 	"RAM",
+	"README",
 	"ROI",
 	"SAAS",
+	"SAML",
 	"SDK",
 	"SEO",
 	"SGK",
 	"SLA",
 	"SMS",
+	"SOC",
+	"SPK",
 	"SQL",
 	"SSL",
+	"SSO",
 	"TBMM",
 	"TC",
+	"TCMB",
 	"TL",
 	"TLS",
 	"TR",
 	"TRY",
+	"TÜBİTAK",
+	"TÜİK",
 	"UI",
 	"UK",
 	"URL",
@@ -171,8 +206,6 @@ const LOWERCASE_LETTER_REGEX = /\p{Ll}/u;
 const NON_LETTER_OR_APOSTROPHE_REGEX = /[^\p{L}]/u;
 const PHRASE_GAP_REGEX = /^(?:[ \t]+|[ \t]*\r?\n[ \t]*)$/u;
 const REPETITION_GAP_REGEX = /^(?:[ \t]+|[ \t]*[,;][ \t]*|[ \t]*\r?\n[ \t]*)$/u;
-const HYPHEN_OR_SPACE_GAP_REGEX =
-	/^(?:[ \t]+|[ \t]*[-–][ \t]*|[ \t]*\r?\n[ \t]*)$/u;
 
 /** QWERTY / TR-Q key coordinates for dictionary-free keyboard-mash detection. */
 const KEYBOARD_KEY_POSITIONS: ReadonlyMap<
@@ -244,9 +277,6 @@ const EN_SPAM_PHRASES: readonly string[] = [
 	"cash bonus",
 	"click here",
 	"click now",
-	"order now",
-	"apply now",
-	"risk free",
 	"free gift",
 	"hurry up",
 	"no catch",
@@ -254,7 +284,6 @@ const EN_SPAM_PHRASES: readonly string[] = [
 	"buy now",
 	"guaranteed",
 	"miracle",
-	"urgent",
 	"winner",
 ];
 
@@ -269,7 +298,6 @@ const TR_SPAM_PHRASES: readonly string[] = [
 	"ödülünüzü alın",
 	"hediye kazanın",
 	"hemen tıklayın",
-	"hemen başvur",
 	"sınırlı sayıda",
 	"sadece bugün",
 	"hemen tıkla",
@@ -283,7 +311,6 @@ const TR_SPAM_PHRASES: readonly string[] = [
 	"zengin ol",
 	"hemen al",
 	"son şans",
-	"son gün",
 	"kaçırmayın",
 	"garantili",
 	"kazandınız",
@@ -292,7 +319,6 @@ const TR_SPAM_PHRASES: readonly string[] = [
 	"şartsız",
 	"bedava",
 	"mucize",
-	"acil",
 ];
 
 interface PhraseIndex {
@@ -332,16 +358,14 @@ function hasContinuousGap(
 	tokens: readonly WordToken[],
 	startIndex: number,
 	length: number,
-	allowHyphen: boolean,
 ): boolean {
-	const gapRegex = allowHyphen ? HYPHEN_OR_SPACE_GAP_REGEX : PHRASE_GAP_REGEX;
 	for (let offset = 0; offset < length - 1; offset += 1) {
 		const current = tokens[startIndex + offset];
 		const next = tokens[startIndex + offset + 1];
 		if (current === undefined || next === undefined) {
 			return false;
 		}
-		if (!gapRegex.test(text.slice(current.end, next.start))) {
+		if (!PHRASE_GAP_REGEX.test(text.slice(current.end, next.start))) {
 			return false;
 		}
 	}
@@ -434,11 +458,7 @@ function collectTokenPhraseMatches(
 				continue;
 			}
 
-			const allowHyphen = language === "en" && candidate === "risk free";
-			if (
-				length > 1 &&
-				!hasContinuousGap(text, tokens, tokenIndex, length, allowHyphen)
-			) {
+			if (length > 1 && !hasContinuousGap(text, tokens, tokenIndex, length)) {
 				continue;
 			}
 
@@ -640,6 +660,7 @@ function classifyKeyboardMash(normalized: string): KeyboardMashStrength {
 	const uniqueChars = new Set<string>([normalized[0] ?? ""]);
 	let prevCol = firstPos.col;
 	let adjacentPairs = 0;
+	let strictlyAdjacentPairs = 0;
 
 	for (let i = 1; i < len; i += 1) {
 		const ch = normalized[i] ?? "";
@@ -648,14 +669,28 @@ function classifyKeyboardMash(normalized: string): KeyboardMashStrength {
 			return "none";
 		}
 		uniqueChars.add(ch);
-		if (Math.abs(pos.col - prevCol) <= 2) {
+		const colDelta = Math.abs(pos.col - prevCol);
+		if (colDelta <= 2) {
 			adjacentPairs += 1;
+		}
+		if (colDelta === 1) {
+			strictlyAdjacentPairs += 1;
 		}
 		prevCol = pos.col;
 	}
 
 	const uniqueCount = uniqueChars.size;
-	if (uniqueCount < 2 || uniqueCount > 4) {
+	if (uniqueCount < 2) {
+		return "none";
+	}
+
+	// Catch full-row sliding key-mashes (e.g., "qwertyuiop", "asdfghjkl", "zxcvbnm")
+	const strictAdjacencyRatio = strictlyAdjacentPairs / (len - 1);
+	if (len >= 6 && uniqueCount >= 5 && strictAdjacencyRatio >= 0.85) {
+		return "strong";
+	}
+
+	if (uniqueCount > 4) {
 		return "none";
 	}
 
@@ -846,6 +881,12 @@ function deduplicateOverlappingMatches(
 		}
 	};
 
+	for (const match of wordRepetitionMatches) {
+		tryAdd(match);
+	}
+	for (const match of gibberishMatches) {
+		tryAdd(match);
+	}
 	for (const match of phraseMatches) {
 		tryAdd(match);
 	}
@@ -853,12 +894,6 @@ function deduplicateOverlappingMatches(
 		tryAdd(match);
 	}
 	for (const match of allCapsMatches) {
-		tryAdd(match);
-	}
-	for (const match of wordRepetitionMatches) {
-		tryAdd(match);
-	}
-	for (const match of gibberishMatches) {
 		tryAdd(match);
 	}
 

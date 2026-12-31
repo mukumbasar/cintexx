@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	detectLanguage,
+	hasLetters,
 	normalizeCase,
 	splitSentences,
 	tokenizeWords,
@@ -62,10 +63,15 @@ describe("detectLanguage", () => {
 		expect(detectLanguage("İstanbul'da yeni dönem başladı.")).toBe("tr");
 	});
 
-	it("defaults to en for empty, whitespace, or numeric input", () => {
+	it("defaults to en for empty, whitespace, or numeric input and detects short/diacritic-free Turkish greetings", () => {
 		expect(detectLanguage("")).toBe("en");
 		expect(detectLanguage("   ")).toBe("en");
 		expect(detectLanguage("123 456 789")).toBe("en");
+		expect(detectLanguage("Merhaba")).toBe("tr");
+		expect(detectLanguage("Hemen basla, zamandan kazan.")).toBe("tr");
+		expect(detectLanguage("Toplanti yarin saat 10'da.")).toBe("tr");
+		expect(hasLetters("!!! 12345 🚀")).toBe(false);
+		expect(hasLetters("Merhaba")).toBe(true);
 	});
 });
 
@@ -108,5 +114,37 @@ describe("splitSentences", () => {
 	it("returns an empty array for empty or whitespace-only text", () => {
 		expect(splitSentences("")).toEqual([]);
 		expect(splitSentences("  \n\n  ")).toEqual([]);
+	});
+
+	it("preserves Turkish ordinals and splits numbered/bulleted single-newline lists cleanly", () => {
+		expect(
+			splitSentences("1. madde çok önemlidir. 2. madde yarın görüşülecek.").map(
+				(s) => s.text,
+			),
+		).toEqual(["1. madde çok önemlidir.", "2. madde yarın görüşülecek."]);
+
+		expect(
+			splitSentences("20. yüzyılda teknoloji hızla gelişti.").map(
+				(s) => s.text,
+			),
+		).toEqual(["20. yüzyılda teknoloji hızla gelişti."]);
+
+		expect(
+			splitSentences("1. First item\n2. Second item\n3. Third item").map(
+				(s) => s.text,
+			),
+		).toEqual(["1. First item", "2. Second item", "3. Third item"]);
+
+		expect(
+			splitSentences("- Bullet one\n- Bullet two\n- Bullet three").map(
+				(s) => s.text,
+			),
+		).toEqual(["- Bullet one", "- Bullet two", "- Bullet three"]);
+
+		expect(
+			splitSentences("Dr. Smith met at St. Mary's Ave. today. They left.").map(
+				(s) => s.text,
+			),
+		).toEqual(["Dr. Smith met at St. Mary's Ave. today.", "They left."]);
 	});
 });

@@ -187,4 +187,34 @@ describe("analyzeSensoryConcrete", () => {
 		expect(abstractCopy.verdict).toBe("Too abstract");
 		expect(abstractCopy.statDisplay).toBe("1 anchor · 2 buzzwords");
 	});
+
+	it("keeps ISO currency codes case-sensitive ('1 try' is not TRY) and avoids flagging 'Şeytan' as buzzword 'şey'", () => {
+		const tryResult = analyzeSensoryConcrete(
+			"Give it 1 try or 3 try before deciding.",
+			"en",
+		);
+		expect(tryResult.matches.map((m) => `${m.text}:${m.subtype}`)).toEqual([
+			"1:number",
+			"3:number",
+		]);
+
+		const uppercaseTry = analyzeSensoryConcrete("Total is 500 TRY.", "en");
+		expect(uppercaseTry.matches.map((m) => `${m.text}:${m.subtype}`)).toEqual([
+			"500 TRY:currency",
+		]);
+
+		const seytan = analyzeSensoryConcrete("Şeytan ayrıntıda gizlidir.", "tr");
+		expect(seytan.buzzwordCount).toBe(0);
+		expect(seytan.verdict).toBe("Neutral");
+
+		const seyler = analyzeSensoryConcrete(
+			"Bazen güzel şeyler ve bazı şeylerden bahsederiz.",
+			"tr",
+		);
+		expect(seyler.matches.map((m) => m.text)).toEqual([
+			"şeyler",
+			"bazı",
+			"şeylerden",
+		]);
+	});
 });
