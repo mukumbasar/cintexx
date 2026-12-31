@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
-	base: "/analyze-text/",
+	base: "/cintexx/",
 	plugins: [react(), tailwindcss()],
 	worker: {
 		format: "es",
