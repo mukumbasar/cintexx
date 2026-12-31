@@ -22,9 +22,13 @@ A 100% client-side copywriting and tone diagnostics web application supporting *
 
 ![Main Workspace](images/main-v1.png)
 
-### Inline Highlights & Diagnostics:
+### Inline Highlights:
 
 ![Inline Highlights](images/highlights-v1.png)
+
+### Metrics and Tone Alignment:
+
+![Metrics and Tone Alignment](images/metrics-and-tone-v1.png)
 
 # Prerequisites
 
