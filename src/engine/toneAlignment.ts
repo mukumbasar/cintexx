@@ -1,6 +1,7 @@
 import type { AuthorityVerdict } from "./authority";
 import { type BenefitVsSpecVerdict, BoundedLruCache } from "./benefitVsSpec";
 import type { EgoVerdict } from "./egoRatio";
+import { TECHNICAL_MEASUREMENT_PATTERNS } from "./measurementUnits";
 import type { OpeningHookVerdict } from "./openingHook";
 import type { PassiveVoiceVerdict } from "./passiveVoice";
 import type { ReadabilityVerdict } from "./readability";
@@ -57,25 +58,25 @@ export const TONE_VOICE_NLI_SCALES: Readonly<Record<ToneProfile, number>> = {
 };
 
 /**
- * Language-specific NLI priors and spread scales calibrated across balanced
- * in-domain & out-of-domain EN and TR drafts on quantized MiniLMv2 (`q8`),
- * counteracting the model's strong cross-lingual prior shift toward `Technical`
- * (and low `Casual` baseline) on Turkish and consumer/narrative prose.
+ * Language-specific NLI priors and spread scales empirically calibrated against
+ * `onnxruntime-web` WASM on quantized MiniLMv2 (`onnx/model_quantized.onnx`)
+ * across balanced EN and TR drafts covering all 4 genres (Casual, Corporate,
+ * Sales, Technical — including software and hardware/product engineering prose).
  */
 export const TONE_VOICE_NLI_PRIORS_BY_LANG: Readonly<
 	Record<SupportedLanguage, Readonly<Record<ToneProfile, number>>>
 > = {
 	en: {
-		Casual: 0.18,
-		Corporate: 0.225,
-		Sales: 0.24,
-		Technical: 0.355,
+		Casual: 0.205,
+		Corporate: 0.245,
+		Sales: 0.285,
+		Technical: 0.265,
 	},
 	tr: {
-		Casual: 0.085,
-		Corporate: 0.225,
-		Sales: 0.24,
-		Technical: 0.45,
+		Casual: 0.195,
+		Corporate: 0.235,
+		Sales: 0.285,
+		Technical: 0.285,
 	},
 };
 
@@ -83,16 +84,16 @@ export const TONE_VOICE_NLI_SCALES_BY_LANG: Readonly<
 	Record<SupportedLanguage, Readonly<Record<ToneProfile, number>>>
 > = {
 	en: {
-		Casual: 0.065,
-		Corporate: 0.085,
-		Sales: 0.055,
-		Technical: 0.095,
+		Casual: 0.045,
+		Corporate: 0.065,
+		Sales: 0.045,
+		Technical: 0.045,
 	},
 	tr: {
 		Casual: 0.045,
-		Corporate: 0.095,
-		Sales: 0.08,
-		Technical: 0.12,
+		Corporate: 0.045,
+		Sales: 0.045,
+		Technical: 0.045,
 	},
 };
 
@@ -271,7 +272,17 @@ const TONE_TECHNICAL_CUE_REGEX = buildUnicodeBoundaryRegex(
 		"write-ahead",
 		"isp\\s+pipeline",
 		"vapor\\s+chamber",
-		"\\d+(?:[.,]\\d+)?\\s*(?:kg|hz|ghz|mhz|gb|tb|mb\\/s|gbps|kbps|wh|db|mm|inç|inch|fps|megapixel\\p{L}*|megapiksel\\p{L}*)",
+		...TECHNICAL_MEASUREMENT_PATTERNS,
+		"quartz",
+		"kuvars",
+		"frequency",
+		"caliber",
+		"calibre",
+		"technical\\s+spec\\p{L}*",
+		"frekans\\p{L}*",
+		"teknik\\s+özellik\\p{L}*",
+		"kalibre\\p{L}*",
+		"sensör\\p{L}*",
 		"derlemesi",
 		"tarayıcı\\s+içinde",
 		"mikroservis",

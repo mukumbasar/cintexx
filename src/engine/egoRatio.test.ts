@@ -479,5 +479,13 @@ describe("analyzeEgoRatio", () => {
 		expect(standaloneBizimle.language).toBe("tr");
 		expect(standaloneBizimle.verdict).toBe("We-heavy");
 		expect(standaloneBizimle.senderPluralCount).toBe(1);
+
+		// Lexicalized temporal noun "günümüz" (and inflections) must not trigger a We-heavy false positive
+		const trGunumuz = analyzeEgoRatio(
+			"Klasik 1970'ler çizgilerini günümüz tasarımıyla buluşturan bu seri, günümüzde de ilgi görüyor.",
+		);
+		expect(trGunumuz.language).toBe("tr");
+		expect(trGunumuz.verdict).toBe("No pronouns");
+		expect(trGunumuz.senderCount).toBe(0);
 	});
 });

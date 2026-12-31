@@ -54,8 +54,12 @@ export interface AppState {
 	isAnalyzingToneVoice: boolean;
 	hoveredHighlightMetric: HighlightMetricId | null;
 	pinnedHighlightMetric: HighlightMetricId | null;
+	isTermsOpen: boolean;
+	pendingExternalText: { readonly id: number; readonly text: string } | null;
 	setCopyText: (text: string) => void;
 	setCopyContent: (text: string, doc: JSONContent | null) => void;
+	loadExternalCopyText: (text: string) => void;
+	consumePendingExternalText: (id: number) => void;
 	setTargetTone: (tone: TargetToneProfile) => void;
 	setTheme: (theme: ThemeMode) => void;
 	toggleTheme: () => void;
@@ -63,6 +67,8 @@ export interface AppState {
 	setHoveredHighlightMetric: (metricId: HighlightMetricId | null) => void;
 	togglePinnedHighlightMetric: (metricId: HighlightMetricId) => void;
 	clearHighlightSpotlight: () => void;
+	openTerms: () => void;
+	closeTerms: () => void;
 	initWorker: () => void;
 	retryWorker: () => void;
 	analyzeWithWorker: (text: string, language: SupportedLanguage) => void;
@@ -79,6 +85,7 @@ let subscribedClientRef: ReturnType<typeof getNliWorkerClient> | null = null;
 let workerInitRequested = false;
 let activeAnalysisRequestId = 0;
 let pendingAnalysisText: string | null = null;
+let nextExternalTextRequestId = 0;
 
 export function resetWorkerSubscription(): void {
 	if (unsubscribeWorker !== null) {
@@ -223,6 +230,8 @@ export const useAppStore = create<AppState>()(
 				isAnalyzingToneVoice: false,
 				hoveredHighlightMetric: null,
 				pinnedHighlightMetric: null,
+				isTermsOpen: false,
+				pendingExternalText: null,
 				setCopyText: (text: string) => {
 					set({
 						copyText: text,
@@ -234,6 +243,22 @@ export const useAppStore = create<AppState>()(
 						copyText: text,
 						copyDoc: text.length > 0 && isValidProseMirrorDoc(doc) ? doc : null,
 					});
+				},
+				loadExternalCopyText: (text: string) => {
+					nextExternalTextRequestId += 1;
+					const requestId = nextExternalTextRequestId;
+					set({
+						copyText: text,
+						copyDoc: text.length > 0 ? plainTextToTipTapDoc(text) : null,
+						pendingExternalText: { id: requestId, text },
+					});
+				},
+				consumePendingExternalText: (id: number) => {
+					set((state) =>
+						state.pendingExternalText?.id === id
+							? { pendingExternalText: null }
+							: state,
+					);
 				},
 				setTargetTone: (tone: TargetToneProfile) => {
 					saveTargetTonePreference(tone);
@@ -269,6 +294,12 @@ export const useAppStore = create<AppState>()(
 						hoveredHighlightMetric: null,
 						pinnedHighlightMetric: null,
 					});
+				},
+				openTerms: () => {
+					set({ isTermsOpen: true });
+				},
+				closeTerms: () => {
+					set({ isTermsOpen: false });
 				},
 				initWorker: () => {
 					if (get().workerStatus === "ready" || workerInitRequested) {

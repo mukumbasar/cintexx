@@ -6,6 +6,7 @@ import { Footer } from "./features/footer/Footer";
 import { Header } from "./features/header/Header";
 import { ModelLoadingScreen } from "./features/loading/ModelLoadingScreen";
 import { ParametersPanel } from "./features/parameters/ParametersPanel";
+import { TermsModal } from "./features/terms/TermsModal";
 import { debounce } from "./services/debounce";
 import { useAppStore } from "./store/useAppStore";
 
@@ -13,6 +14,9 @@ function App() {
 	const theme = useAppStore((state) => state.theme);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
 	const copyText = useAppStore((state) => state.copyText);
+	const isTermsOpen = useAppStore((state) => state.isTermsOpen);
+	const openTerms = useAppStore((state) => state.openTerms);
+	const closeTerms = useAppStore((state) => state.closeTerms);
 	const workerStatus = useAppStore((state) => state.workerStatus);
 	const workerProgress = useAppStore((state) => state.workerProgress);
 	const workerProgressFile = useAppStore((state) => state.workerProgressFile);
@@ -23,6 +27,7 @@ function App() {
 	const clearMlAnalysis = useAppStore((state) => state.clearMlAnalysis);
 
 	const hasRunInitialMlRef = useRef(false);
+	const prevIsTermsOpenRef = useRef(isTermsOpen);
 
 	useEffect(() => {
 		document.documentElement.dataset.theme = theme;
@@ -35,6 +40,46 @@ function App() {
 	useEffect(() => {
 		initWorker();
 	}, [initWorker]);
+
+	useEffect(() => {
+		const syncFromHash = () => {
+			if (window.location.hash === "#terms") {
+				openTerms();
+			} else if (useAppStore.getState().isTermsOpen) {
+				closeTerms();
+			}
+		};
+
+		syncFromHash();
+		window.addEventListener("hashchange", syncFromHash);
+		return () => {
+			window.removeEventListener("hashchange", syncFromHash);
+		};
+	}, [openTerms, closeTerms]);
+
+	useEffect(() => {
+		if (prevIsTermsOpenRef.current === isTermsOpen) {
+			return;
+		}
+		prevIsTermsOpenRef.current = isTermsOpen;
+		try {
+			if (isTermsOpen && window.location.hash !== "#terms") {
+				window.history.replaceState(
+					null,
+					"",
+					`${window.location.pathname}${window.location.search}#terms`,
+				);
+			} else if (!isTermsOpen && window.location.hash === "#terms") {
+				window.history.replaceState(
+					null,
+					"",
+					`${window.location.pathname}${window.location.search}`,
+				);
+			}
+		} catch {
+			// Ignore history restrictions in sandboxed environments
+		}
+	}, [isTermsOpen]);
 
 	const debouncedAnalyzeMl = useMemo(
 		() =>
@@ -104,6 +149,7 @@ function App() {
 			</main>
 
 			<Footer />
+			<TermsModal />
 		</div>
 	);
 }

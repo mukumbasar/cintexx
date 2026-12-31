@@ -371,5 +371,17 @@ describe("classifyBvsSentence (4-label WASM NLI + deterministic fusion)", () => 
 			"tr",
 		);
 		expect(medSpec.specHits).toBeGreaterThanOrEqual(3);
+
+		// Horology / mechanical frequency specs (kHz, frekans, quartz, teknik özellik)
+		const watchSentence =
+			"Yeni 262 kHz frekanslı yüksek hassasiyetli quartz mekanizması, akıcı saniye hareketiyle bu serinin en belirgin teknik özelliklerinden biridir.";
+		const watchDet = analyzeBvsSentenceDeterministic(watchSentence, "tr");
+		expect(watchDet.specHits).toBeGreaterThanOrEqual(3);
+		const watchBvs = classifyBvsSentence(
+			watchSentence,
+			{ benefit: 0.3633, spec: 0.3136, pain: 0.1255, office: 0.1976 },
+			"tr",
+		);
+		expect(watchBvs.label).toBe("spec");
 	});
 });

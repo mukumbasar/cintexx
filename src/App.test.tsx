@@ -74,6 +74,11 @@ function resetStore(workerStatus: "downloading" | "ready" | "error" = "ready") {
 	localStorage.clear();
 	document.documentElement.removeAttribute("data-theme");
 	document.documentElement.removeAttribute("lang");
+	window.history.replaceState(
+		null,
+		"",
+		`${window.location.pathname}${window.location.search}`,
+	);
 	useAppStore.setState({
 		copyText: "",
 		copyDoc: null,
@@ -98,6 +103,8 @@ function resetStore(workerStatus: "downloading" | "ready" | "error" = "ready") {
 		isAnalyzingToneVoice: false,
 		hoveredHighlightMetric: null,
 		pinnedHighlightMetric: null,
+		isTermsOpen: false,
+		pendingExternalText: null,
 	});
 	localStorage.clear();
 }
@@ -328,11 +335,15 @@ describe("App shell & worker bootstrap", () => {
 		);
 
 		// Bottom disclaimer footer
+		expect(screen.getByRole("contentinfo")).toHaveTextContent(/Disclaimer:/i);
 		expect(screen.getByRole("contentinfo")).toHaveTextContent(
-			/automated heuristic and ML predictions/i,
+			/automated heuristic and AI estimates/i,
 		);
 		expect(screen.getByRole("contentinfo")).toHaveTextContent(
-			/solely responsible for the copy/i,
+			/solely responsible for any copy/i,
+		);
+		expect(screen.getByTestId("header-terms-button")).toHaveTextContent(
+			"Terms",
 		);
 	});
 
@@ -423,7 +434,13 @@ describe("App shell & worker bootstrap", () => {
 			"Hedef: Samimi",
 		);
 		expect(screen.getByRole("contentinfo")).toHaveTextContent(
-			/yalnızca siz sorumlusunuz/i,
+			/Sorumluluk Reddi:/i,
+		);
+		expect(screen.getByRole("contentinfo")).toHaveTextContent(
+			/tüm sorumluluğu size aittir/i,
+		);
+		expect(screen.getByTestId("header-terms-button")).toHaveTextContent(
+			"Koşullar",
 		);
 
 		// Switching back to EN restores English UI and persists "en"
@@ -438,5 +455,107 @@ describe("App shell & worker bootstrap", () => {
 		expect(screen.getByTestId("reading-time-slot")).toHaveTextContent(
 			"Reading Time",
 		);
+	});
+
+	it("opens and closes the localized Terms modal from header pill, footer responsibility sentence, and #terms hash", async () => {
+		const user = userEvent.setup();
+		render(<App />);
+
+		expect(screen.queryByTestId("terms-modal")).not.toBeInTheDocument();
+
+		// Open from header pill button
+		await user.click(screen.getByTestId("header-terms-button"));
+		const modal = screen.getByRole("dialog", {
+			name: "Terms of Use & Disclaimer",
+		});
+		expect(modal).toBeInTheDocument();
+		expect(modal).toHaveTextContent("Limitation of Liability");
+		expect(window.location.hash).toBe("#terms");
+
+		// Close with Escape
+		await user.keyboard("{Escape}");
+		expect(screen.queryByTestId("terms-modal")).not.toBeInTheDocument();
+		expect(window.location.hash).toBe("");
+
+		// Switch UI language to Turkish and open via clickable footer responsibility sentence
+		await user.click(
+			screen.getByRole("button", {
+				name: "Switch interface language to Turkish",
+			}),
+		);
+		const footerTrigger = screen.getByTestId("footer-terms-trigger");
+		expect(footerTrigger.tagName).toBe("BUTTON");
+		await user.click(footerTrigger);
+
+		const trModal = screen.getByRole("dialog", {
+			name: "Kullanım Koşulları ve Sorumluluk Reddi",
+		});
+		expect(trModal).toBeInTheDocument();
+		expect(trModal).toHaveTextContent("Sorumluluğun Sınırlandırılması");
+		expect(window.location.hash).toBe("#terms");
+
+		// Close by clicking backdrop
+		await user.click(screen.getByTestId("terms-modal-backdrop"));
+		expect(screen.queryByTestId("terms-modal")).not.toBeInTheDocument();
+		expect(window.location.hash).toBe("");
+	});
+
+	it("opens the Terms modal automatically when mounted with #terms hash", () => {
+		window.history.replaceState(
+			null,
+			"",
+			`${window.location.pathname}${window.location.search}#terms`,
+		);
+		render(<App />);
+
+		expect(
+			screen.getByRole("dialog", { name: "Terms of Use & Disclaimer" }),
+		).toBeInTheDocument();
+		expect(window.location.hash).toBe("#terms");
+	});
+
+	it("loads localized Target Tone sample copy into the editor and supports Undo", async () => {
+		const user = userEvent.setup();
+		render(<App />);
+
+		const sampleButton = screen.getByTestId("load-sample-button");
+		expect(sampleButton).toHaveTextContent("Sample");
+		expect(sampleButton).toHaveAccessibleName("Load a Casual sample copy");
+
+		// Switch Target Tone to Technical and click Sample
+		const dropdown = screen.getByRole("combobox", {
+			name: "Target Tone Profile",
+		});
+		await user.selectOptions(dropdown, "Technical");
+		expect(sampleButton).toHaveAccessibleName("Load a Technical sample copy");
+
+		await user.click(sampleButton);
+		const editor = screen.getByRole("textbox", { name: "Copy editor" });
+		expect(editor).toHaveTextContent(/PostgreSQL/i);
+		expect(useAppStore.getState().copyText).toContain("PostgreSQL");
+
+		// Undo restores the previous empty draft cleanly
+		const undoButton = screen.getByTestId("editor-undo-button");
+		expect(undoButton).toBeEnabled();
+		await user.click(undoButton);
+		expect(useAppStore.getState().copyText).toBe("");
+
+		// Switch to Turkish UI + Sales tone -> loads Turkish Sales sample
+		await user.click(
+			screen.getByRole("button", {
+				name: "Switch interface language to Turkish",
+			}),
+		);
+		await user.selectOptions(
+			screen.getByRole("combobox", { name: "Hedef Ton Profili" }),
+			"Sales",
+		);
+		expect(sampleButton).toHaveTextContent("Örnek");
+		expect(sampleButton).toHaveAccessibleName(
+			"Satış tonu için örnek metin yükle",
+		);
+
+		await user.click(sampleButton);
+		expect(useAppStore.getState().copyText).toContain("ücretsiz deneme");
 	});
 });

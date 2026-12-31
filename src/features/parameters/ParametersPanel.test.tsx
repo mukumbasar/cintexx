@@ -37,6 +37,7 @@ function resetStore() {
 		isAnalyzingToneVoice: false,
 		hoveredHighlightMetric: null,
 		pinnedHighlightMetric: null,
+		pendingExternalText: null,
 	});
 	localStorage.clear();
 }
@@ -876,5 +877,41 @@ describe("ParametersPanel (Copy Report Pill)", () => {
 		expect(copiedTr).toContain("- Hedef Ton: Satış");
 		expect(copiedTr).toContain("## Metin Metrikleri (8)");
 		expect(copyButton).toHaveTextContent("Kopyalandı");
+	});
+
+	it("renders exclamation info triggers on all 8 metric cards that show localized explanations on hover without pinning", async () => {
+		const user = userEvent.setup();
+		render(<ParametersPanel />);
+
+		const egoTrigger = screen.getByTestId("metric-info-trigger-ego-ratio");
+		expect(egoTrigger).toHaveAccessibleName("About Ego Ratio");
+		expect(
+			screen.queryByTestId("metric-info-tooltip-ego-ratio"),
+		).not.toBeInTheDocument();
+
+		await user.hover(egoTrigger);
+		const enTooltip = screen.getByTestId("metric-info-tooltip-ego-ratio");
+		expect(enTooltip).toHaveRole("tooltip");
+		expect(enTooltip).toHaveTextContent(/Measures reader focus/i);
+
+		// Clicking the info icon must not pin the metric card
+		await user.click(egoTrigger);
+		expect(useAppStore.getState().pinnedHighlightMetric).toBeNull();
+
+		await user.unhover(egoTrigger);
+		expect(
+			screen.queryByTestId("metric-info-tooltip-ego-ratio"),
+		).not.toBeInTheDocument();
+
+		// Switch UI language to TR and verify localized tooltip content
+		act(() => {
+			useAppStore.getState().setUiLanguage("tr");
+		});
+		const spamTrigger = screen.getByTestId("metric-info-trigger-spam");
+		expect(spamTrigger).toHaveAccessibleName("Spam hakkında bilgi");
+		await user.hover(spamTrigger);
+		expect(screen.getByTestId("metric-info-tooltip-spam")).toHaveTextContent(
+			/güven riskini ölçer/i,
+		);
 	});
 });

@@ -43,6 +43,11 @@ export type CopyMetricId =
 	| "benefit-vs-spec"
 	| "opening-hook";
 
+export interface TermsSection {
+	readonly title: string;
+	readonly body: string;
+}
+
 export interface UiTranslations {
 	readonly header: {
 		readonly subtitle: string;
@@ -55,6 +60,8 @@ export interface UiTranslations {
 		readonly languageGroupLabel: string;
 		readonly switchToEnglish: string;
 		readonly switchToTurkish: string;
+		readonly termsLabel: string;
+		readonly termsAriaLabel: string;
 	};
 	readonly loading: {
 		readonly subtitle: string;
@@ -93,10 +100,12 @@ export interface UiTranslations {
 		readonly awaitingAnalysis: string;
 		readonly analyzing: string;
 		readonly metricLabels: Readonly<Record<CopyMetricId, string>>;
+		readonly metricDescriptions: Readonly<Record<CopyMetricId, string>>;
 		readonly toneSectionAriaLabel: string;
 		readonly toneHeading: string;
 		readonly targetPrefix: string;
 		readonly tonePlaceholder: string;
+		readonly sampleButton: string;
 		readonly copyReportButton: string;
 		readonly copyReportAriaLabel: string;
 		readonly copyReportCopied: string;
@@ -131,7 +140,16 @@ export interface UiTranslations {
 	};
 	readonly footer: {
 		readonly disclaimerLabel: string;
-		readonly disclaimerBody: string;
+		readonly disclaimerLead: string;
+		readonly disclaimerResponsibility: string;
+		readonly disclaimerResponsibilityAriaLabel: string;
+	};
+	readonly terms: {
+		readonly title: string;
+		readonly subtitle: string;
+		readonly closeButton: string;
+		readonly closeAriaLabel: string;
+		readonly sections: readonly TermsSection[];
 	};
 	readonly toneProfiles: Readonly<Record<TargetToneProfile, string>>;
 	readonly verdicts: {
@@ -165,6 +183,8 @@ const EN_TRANSLATIONS: UiTranslations = {
 		languageGroupLabel: "Interface language",
 		switchToEnglish: "Switch interface language to English",
 		switchToTurkish: "Switch interface language to Turkish",
+		termsLabel: "Terms",
+		termsAriaLabel: "Open Terms of Use and Disclaimer",
 	},
 	loading: {
 		subtitle:
@@ -220,11 +240,29 @@ const EN_TRANSLATIONS: UiTranslations = {
 			"benefit-vs-spec": "Benefit vs. Spec",
 			"opening-hook": "Opening Hook",
 		},
+		metricDescriptions: {
+			"ego-ratio":
+				"Measures reader focus ('you') vs. self-focus ('I'/'we'), giving extra weight to your opening sentences.",
+			authority:
+				"Detects hedging words, qualifiers, and softeners that weaken conviction and certainty.",
+			"passive-voice":
+				"Flags passive verb constructions that obscure who performs the action and slow momentum.",
+			"sensory-concrete":
+				"Contrasts concrete proof (numbers, currencies, timeframes, units) against vague corporate buzzwords.",
+			readability:
+				"Measures average sentence length and flags overly long sentences that raise reading friction.",
+			spam: "Evaluates deliverability and trust risk by combining promotional triggers with AI phishing and hype detection.",
+			"benefit-vs-spec":
+				"Classifies claims into customer outcomes (benefits) vs. technical features (specs) to gauge value focus.",
+			"opening-hook":
+				"Evaluates your first 1–3 sentences to see whether they open with a clear pain point, a promise, or a flat intro.",
+		},
 		toneSectionAriaLabel: "Tone Alignment",
 		toneHeading: "Tone Alignment",
 		targetPrefix: "Target",
 		tonePlaceholder:
 			"Tone synthesis across all 8 copy metrics will appear here.",
+		sampleButton: "Sample",
 		copyReportButton: "Copy Report",
 		copyReportAriaLabel: "Copy text and analysis report",
 		copyReportCopied: "Copied",
@@ -259,8 +297,44 @@ const EN_TRANSLATIONS: UiTranslations = {
 	},
 	footer: {
 		disclaimerLabel: "Disclaimer:",
-		disclaimerBody:
-			"Scores and classifications are automated heuristic and ML predictions, not guarantees. You are solely responsible for the copy you publish or send. Drafts are saved locally in your browser.",
+		disclaimerLead:
+			"cintexx provides automated heuristic and AI estimates for informational purposes only, with no guarantees of accuracy or outcomes.",
+		disclaimerResponsibility:
+			"You are solely responsible for any copy you publish or send and its consequences.",
+		disclaimerResponsibilityAriaLabel:
+			"You are solely responsible for any copy you publish or send and its consequences — open Terms of Use and Disclaimer",
+	},
+	terms: {
+		title: "Terms of Use & Disclaimer",
+		subtitle: "By using cintexx, you agree to the terms below.",
+		closeButton: "Close",
+		closeAriaLabel: "Close Terms of Use and Disclaimer",
+		sections: [
+			{
+				title: "Nature of the Service",
+				body: "cintexx is a free, client-side diagnostic tool that generates automated rule-based and machine-learning estimates for informational and editing assistance only. Its outputs do not constitute legal, regulatory, compliance, marketing, PR, or professional advice.",
+			},
+			{
+				title: 'No Warranties ("As Is")',
+				body: 'The tool is provided "as is" and "as available" without warranties of any kind, express or implied. Heuristic rules and AI models can misread context, culture, or nuance and may produce inaccurate scores, false positives, or false negatives. cintexx does not guarantee email deliverability, spam-filter clearance, conversions, engagement, or any specific outcome.',
+			},
+			{
+				title: "User Responsibility",
+				body: "You are solely responsible for reviewing, verifying, and deciding whether to use, publish, or send any copy—regardless of the scores shown. You remain solely responsible for ensuring your content complies with applicable laws, platform rules, industry regulations, and third-party rights.",
+			},
+			{
+				title: "Limitation of Liability",
+				body: "To the maximum extent permitted by applicable law, the creator and operator of cintexx shall not be liable for any direct, indirect, incidental, consequential, special, reputational, financial, or data loss arising from your use of, reliance on, or inability to use the tool.",
+			},
+			{
+				title: "Privacy & Local Processing",
+				body: "Copy analysis runs 100% client-side in your browser; your text and diagnostics are never transmitted to a server. Drafts and interface preferences are stored only in your browser's local storage (localStorage). You are responsible for backing up important drafts and clearing local data on shared or public devices.",
+			},
+			{
+				title: "Ownership & Changes",
+				body: "You retain full ownership of the copy you write or import. cintexx may be updated, modified, or discontinued at any time without prior notice. Continued use of the site after changes to these terms constitutes acceptance of the updated terms.",
+			},
+		],
 	},
 	toneProfiles: {
 		Casual: "Casual",
@@ -391,6 +465,8 @@ const TR_TRANSLATIONS: UiTranslations = {
 		languageGroupLabel: "Arayüz dili",
 		switchToEnglish: "Arayüz dilini İngilizce yap",
 		switchToTurkish: "Arayüz dilini Türkçe yap",
+		termsLabel: "Koşullar",
+		termsAriaLabel: "Kullanım Koşulları ve Sorumluluk Reddini aç",
 	},
 	loading: {
 		subtitle:
@@ -446,11 +522,29 @@ const TR_TRANSLATIONS: UiTranslations = {
 			"benefit-vs-spec": "Fayda / Özellik",
 			"opening-hook": "Açılış Kancası",
 		},
+		metricDescriptions: {
+			"ego-ratio":
+				"Okur odağını ('siz') gönderen odağıyla ('ben'/'biz') karşılaştırır; açılış cümlelerine ekstra ağırlık verir.",
+			authority:
+				"Kesinliği ve ikna gücünü zayıflatan çekingen ifadeleri, yumuşatıcıları ve olasılık eklerini tespit eder.",
+			"passive-voice":
+				"Eylemi yapanı belirsizleştiren ve anlatım temposunu düşüren edilgen fiil yapılarını işaretler.",
+			"sensory-concrete":
+				"Somut kanıtları (sayılar, para birimleri, süreler, ölçüler) belirsiz kurumsal klişelerle karşılaştırır.",
+			readability:
+				"Ortalama cümle uzunluğunu ölçer ve okuma akıcılığını zorlaştıran fazla uzun cümleleri işaretler.",
+			spam: "Promosyonel ve biçimsel tetikleyicileri yapay zeka destekli spam analiziyle birleştirerek güven riskini ölçer.",
+			"benefit-vs-spec":
+				"Metindeki iddiaları müşteri faydası (sonuç) ve teknik özellik (detay) olarak sınıflandırıp dengeyi ölçer.",
+			"opening-hook":
+				"İlk 1–3 cümlenin net bir sorunla mı, güçlü bir vaatle mi yoksa düz bir girişle mi açıldığını değerlendirir.",
+		},
 		toneSectionAriaLabel: "Ton Uyumu",
 		toneHeading: "Ton Uyumu",
 		targetPrefix: "Hedef",
 		tonePlaceholder:
 			"8 metin metriğinin tamamından elde edilen ton sentezi burada görünecektir.",
+		sampleButton: "Örnek",
 		copyReportButton: "Raporu Kopyala",
 		copyReportAriaLabel: "Metni ve analiz raporunu kopyala",
 		copyReportCopied: "Kopyalandı",
@@ -487,8 +581,45 @@ const TR_TRANSLATIONS: UiTranslations = {
 	},
 	footer: {
 		disclaimerLabel: "Sorumluluk Reddi:",
-		disclaimerBody:
-			"Skorlar ve sınıflandırmalar höristik ve yapay zeka tahminleridir, garanti değildir. Yayınladığınız veya gönderdiğiniz metinlerden yalnızca siz sorumlusunuz. Taslaklar tarayıcınızda yerel olarak saklanır.",
+		disclaimerLead:
+			"cintexx yalnızca bilgilendirme amaçlı otomatik kural ve yapay zeka tahminleri sunar; doğruluk veya sonuç garantisi vermez.",
+		disclaimerResponsibility:
+			"Yayınladığınız ya da gönderdiğiniz metinlerin ve bunların doğuracağı sonuçların tüm sorumluluğu size aittir.",
+		disclaimerResponsibilityAriaLabel:
+			"Yayınladığınız ya da gönderdiğiniz metinlerin ve bunların doğuracağı sonuçların tüm sorumluluğu size aittir — Kullanım Koşulları ve Sorumluluk Reddini aç",
+	},
+	terms: {
+		title: "Kullanım Koşulları ve Sorumluluk Reddi",
+		subtitle:
+			"cintexx'i kullanarak aşağıdaki koşulları kabul etmiş sayılırsınız.",
+		closeButton: "Kapat",
+		closeAriaLabel: "Kullanım Koşulları ve Sorumluluk Reddini kapat",
+		sections: [
+			{
+				title: "Hizmetin Niteliği",
+				body: "cintexx, yalnızca bilgilendirme ve metin düzenleme desteği amacıyla otomatik kural tabanlı ve yapay zeka tahminleri üreten ücretsiz, istemci taraflı bir analiz aracıdır. Sunulan çıktılar hukuki, mevzuat uyumu, pazarlama, halkla ilişkiler veya profesyonel danışmanlık niteliği taşımaz.",
+			},
+			{
+				title: 'Garanti Verilmemesi ("Olduğu Gibi")',
+				body: 'Araç, açık veya zımni hiçbir garanti verilmeksizin "olduğu gibi" ve "mevcut olduğu şekliyle" sunulur. Kural tabanlı kontroller ve yapay zeka modelleri bağlamı, kültürel nüansları veya niyeti yanlış yorumlayabilir; hatalı skorlar, yanlış pozitif veya yanlış negatif sonuçlar üretebilir. E-posta teslimatı, spam filtrelerinden geçiş, dönüşüm, etkileşim veya herhangi bir ticari/kişisel sonuç garanti edilmez.',
+			},
+			{
+				title: "Kullanıcı Sorumluluğu",
+				body: "Gösterilen skorlardan bağımsız olarak, metinlerinizi gözden geçirmek, doğruluğunu teyit etmek ve yayınlama ya da gönderme kararını vermek tamamen sizin sorumluluğunuzdadır. İçeriğinizin yürürlükteki yasalara, platform kurallarına, sektörel düzenlemelere ve üçüncü taraf haklarına uygunluğundan yalnızca siz sorumlusunuz.",
+			},
+			{
+				title: "Sorumluluğun Sınırlandırılması",
+				body: "Yürürlükteki hukukun izin verdiği azami ölçüde, cintexx'in geliştiricisi ve işleticisi; aracın kullanımından, sonuçlarına güvenilmesinden veya araca erişilememesinden doğabilecek hiçbir doğrudan, dolaylı, arızi, sonuçsal, itibar, maddi ya da veri kaybından sorumlu tutulamaz.",
+			},
+			{
+				title: "Gizlilik ve Yerel İşleme",
+				body: "Metin analizi %100 tarayıcınızda istemci taraflı olarak çalışır; yazdığınız metinler ve analiz sonuçları hiçbir sunucuya gönderilmez. Taslaklar ve arayüz tercihleri yalnızca tarayıcınızın yerel depolamasında (localStorage) saklanır. Önemli metinlerinizi yedeklemek ve paylaşılan cihazlarda yerel verileri temizlemek sizin sorumluluğunuzdadır.",
+			},
+			{
+				title: "Fikri Mülkiyet ve Değişiklikler",
+				body: "Yazdığınız veya içe aktardığınız metinlerin tüm hakları size aittir. cintexx önceden bildirim yapılmaksızın güncellenebilir, değiştirilebilir veya sonlandırılabilir. Bu koşullardaki güncellemelerden sonra siteyi kullanmaya devam etmeniz güncel koşulları kabul ettiğiniz anlamına gelir.",
+			},
+		],
 	},
 	toneProfiles: {
 		Casual: "Samimi",
@@ -914,4 +1045,24 @@ export function formatHighlightReason(
 ): string {
 	const t = getUiTranslations(uiLanguage);
 	return t.highlights.reasons[reasonKey];
+}
+
+export function formatMetricInfoAriaLabel(
+	metricId: CopyMetricId,
+	uiLanguage: UiLanguage,
+): string {
+	const t = getUiTranslations(uiLanguage);
+	const label = t.parameters.metricLabels[metricId];
+	return uiLanguage === "tr" ? `${label} hakkında bilgi` : `About ${label}`;
+}
+
+export function formatSampleButtonTitle(
+	targetTone: TargetToneProfile,
+	uiLanguage: UiLanguage,
+): string {
+	const t = getUiTranslations(uiLanguage);
+	const toneLabel = t.toneProfiles[targetTone];
+	return uiLanguage === "tr"
+		? `${toneLabel} tonu için örnek metin yükle`
+		: `Load a ${toneLabel} sample copy`;
 }

@@ -31,6 +31,8 @@ export function Header() {
 	const toggleTheme = useAppStore((state) => state.toggleTheme);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
 	const setUiLanguage = useAppStore((state) => state.setUiLanguage);
+	const isTermsOpen = useAppStore((state) => state.isTermsOpen);
+	const openTerms = useAppStore((state) => state.openTerms);
 	const isDark = theme === "dark";
 	const t = getUiTranslations(uiLanguage);
 
@@ -43,6 +45,48 @@ export function Header() {
 
 				<div className="flex items-center justify-end">
 					<div className="inline-flex items-center gap-1.5 rounded-full border border-tactile bg-toolbar p-1.5 shadow-tactile">
+						<button
+							type="button"
+							onClick={openTerms}
+							aria-haspopup="dialog"
+							aria-expanded={isTermsOpen}
+							aria-label={t.header.termsAriaLabel}
+							data-testid="header-terms-button"
+							className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] px-2 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring sm:px-2.5 sm:text-sm ${
+								isTermsOpen
+									? "border border-tactile bg-active font-semibold text-ink shadow-tactile-sm"
+									: "border border-transparent text-ink-muted hover:text-ink"
+							}`}
+						>
+							<span
+								aria-hidden="true"
+								className="hidden h-4 w-4 items-center justify-center text-icon sm:inline-flex"
+							>
+								<svg
+									aria-hidden="true"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.75"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									className="h-4 w-4"
+								>
+									<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+									<path d="M14 2v6h6" />
+									<path d="M16 13H8" />
+									<path d="M16 17H8" />
+									<path d="M10 9H8" />
+								</svg>
+							</span>
+							<span>{t.header.termsLabel}</span>
+						</button>
+
+						<span
+							aria-hidden="true"
+							className="mx-0.5 h-4 w-px bg-line-strong"
+						/>
+
 						<fieldset
 							aria-label={t.header.languageGroupLabel}
 							data-testid="ui-language-switcher"

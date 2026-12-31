@@ -75,6 +75,10 @@ function readAnchorRect(element: HTMLElement): TooltipAnchorRect {
 export function CopyEditorPanel() {
 	const copyText = useAppStore((state) => state.copyText);
 	const setCopyContent = useAppStore((state) => state.setCopyContent);
+	const pendingExternalText = useAppStore((state) => state.pendingExternalText);
+	const consumePendingExternalText = useAppStore(
+		(state) => state.consumePendingExternalText,
+	);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
 	const hoveredHighlightMetric = useAppStore(
 		(state) => state.hoveredHighlightMetric,
@@ -312,6 +316,33 @@ export function CopyEditorPanel() {
 			editor.view.dom.setAttribute("aria-label", t.editor.ariaLabel);
 		}
 	}, [editor, t.editor.ariaLabel]);
+
+	// Apply externally loaded copy (e.g. Target Tone sample text) into TipTap while
+	// closing history first so the user can Undo back to their previous draft.
+	useEffect(() => {
+		if (pendingExternalText === null || !editor || editor.isDestroyed) {
+			return;
+		}
+		debouncedSetCopyContent.cancel();
+		const doc = plainTextToTipTapDoc(pendingExternalText.text);
+		editor.view.dispatch(closeHistory(editor.state.tr));
+		undoUsedSinceEditRef.current = 0;
+		editor.commands.setContent(doc, { emitUpdate: false });
+		const plainText = editor.getText({ blockSeparator: "\n\n" });
+		setIsEmpty(plainText.length === 0);
+		setDropErrorCode(null);
+		setTooltipTarget(null);
+		setCopyContent(plainText, plainText.length > 0 ? editor.getJSON() : null);
+		syncUndoSteps(editor);
+		consumePendingExternalText(pendingExternalText.id);
+	}, [
+		pendingExternalText,
+		editor,
+		debouncedSetCopyContent,
+		setCopyContent,
+		syncUndoSteps,
+		consumePendingExternalText,
+	]);
 
 	// Recompute deterministic inline highlights on mount and on the ~250 ms
 	// deterministic/editor update cycle without waiting for the ML worker.

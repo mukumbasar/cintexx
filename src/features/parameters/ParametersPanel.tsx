@@ -44,9 +44,11 @@ import {
 	formatBenefitVsSpecStat,
 	formatDetectedToneVoice,
 	formatEgoStat,
+	formatMetricInfoAriaLabel,
 	formatOpeningHookStatLocalized,
 	formatPassiveStat,
 	formatReadabilityStat,
+	formatSampleButtonTitle,
 	formatSensoryStat,
 	formatSpamStat,
 	formatToneAlignmentVerdict,
@@ -58,7 +60,9 @@ import {
 	TARGET_TONE_PROFILES,
 	type TargetToneProfile,
 } from "../../services/preferences";
+import { getSampleCopy } from "../../services/sampleCopy";
 import { useAppStore } from "../../store/useAppStore";
+import { MetricInfoButton } from "./MetricInfoButton";
 
 interface CopyMetricDescriptor {
 	readonly id: CopyMetricId;
@@ -80,6 +84,9 @@ export function ParametersPanel() {
 	const copyText = useAppStore((state) => state.copyText);
 	const targetTone = useAppStore((state) => state.targetTone);
 	const setTargetTone = useAppStore((state) => state.setTargetTone);
+	const loadExternalCopyText = useAppStore(
+		(state) => state.loadExternalCopyText,
+	);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
 	const spamResult = useAppStore((state) => state.spamResult);
 	const spamAnalyzedText = useAppStore((state) => state.spamAnalyzedText);
@@ -343,6 +350,12 @@ export function ParametersPanel() {
 		setTargetTone(event.target.value as TargetToneProfile);
 	};
 
+	const handleLoadSample = useCallback(() => {
+		loadExternalCopyText(getSampleCopy(targetTone, uiLanguage));
+	}, [loadExternalCopyText, targetTone, uiLanguage]);
+
+	const sampleButtonTitle = formatSampleButtonTitle(targetTone, uiLanguage);
+
 	const isToneOffTone = toneAlignment?.verdict === "Off-tone";
 
 	return (
@@ -351,7 +364,7 @@ export function ParametersPanel() {
 			className="flex min-h-0 flex-col gap-5 bg-page lg:sticky lg:top-6 lg:self-start lg:gap-6"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div className="inline-flex w-fit max-w-full items-center gap-2.5 rounded-full border border-tactile bg-toolbar py-1.5 pr-2 pl-3.5 shadow-tactile">
+				<div className="inline-flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full border border-tactile bg-toolbar py-1.5 pr-1.5 pl-3.5 shadow-tactile">
 					<svg
 						aria-hidden="true"
 						viewBox="0 0 24 24"
@@ -388,6 +401,33 @@ export function ParametersPanel() {
 							</option>
 						))}
 					</select>
+
+					<span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line-strong" />
+
+					<button
+						type="button"
+						data-testid="load-sample-button"
+						aria-label={sampleButtonTitle}
+						title={sampleButtonTitle}
+						onClick={handleLoadSample}
+						className="inline-flex cursor-pointer items-center gap-1.5 rounded-[12px] border border-transparent px-2.5 py-1 text-xs font-medium text-ink-muted transition-all hover:border-tactile hover:bg-active hover:text-ink hover:shadow-tactile-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring sm:text-sm"
+					>
+						<svg
+							aria-hidden="true"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.75"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							className="h-3.5 w-3.5 shrink-0 text-icon"
+						>
+							<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+						</svg>
+						<span className="whitespace-nowrap">
+							{t.parameters.sampleButton}
+						</span>
+					</button>
 				</div>
 
 				<div className="inline-flex items-center rounded-full border border-tactile bg-toolbar p-1.5 shadow-tactile">
@@ -549,7 +589,7 @@ export function ParametersPanel() {
 									data-testid={`metric-card-${metric.id}`}
 									data-spotlight-active={isSpotlighted ? "true" : "false"}
 									data-spotlight-pinned={isPinned ? "true" : "false"}
-									className={`flex min-h-[5.5rem] flex-col rounded-[16px] border transition-all ${cardSurfaceClass}`}
+									className={`relative flex min-h-[5.5rem] flex-col rounded-[16px] border transition-all ${cardSurfaceClass}`}
 								>
 									<button
 										type="button"
@@ -566,7 +606,7 @@ export function ParametersPanel() {
 										}
 										className="flex h-full w-full cursor-pointer flex-col justify-between rounded-[16px] p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
 									>
-										<div className="flex items-center justify-between gap-2">
+										<div className="flex items-center justify-between gap-2 pr-6">
 											<span className="text-sm font-semibold tracking-wider text-ink uppercase">
 												{t.parameters.metricLabels[metric.id]}
 											</span>
@@ -593,6 +633,13 @@ export function ParametersPanel() {
 											</p>
 										</div>
 									</button>
+
+									<MetricInfoButton
+										metricId={metric.id}
+										label={t.parameters.metricLabels[metric.id]}
+										description={t.parameters.metricDescriptions[metric.id]}
+										ariaLabel={formatMetricInfoAriaLabel(metric.id, uiLanguage)}
+									/>
 								</article>
 							);
 						}
@@ -601,9 +648,9 @@ export function ParametersPanel() {
 							<article
 								key={metric.id}
 								data-testid={`metric-card-${metric.id}`}
-								className={`flex min-h-[5.5rem] flex-col justify-between rounded-[16px] border p-3.5 ${cardSurfaceClass}`}
+								className={`relative flex min-h-[5.5rem] flex-col justify-between rounded-[16px] border p-3.5 ${cardSurfaceClass}`}
 							>
-								<div className="flex items-center justify-between gap-2">
+								<div className="flex items-center justify-between gap-2 pr-6">
 									<h3 className="text-sm font-semibold tracking-wider text-ink uppercase">
 										{t.parameters.metricLabels[metric.id]}
 									</h3>
@@ -620,6 +667,13 @@ export function ParametersPanel() {
 									</p>
 									<p className="text-xs font-normal text-ink-muted">{stat}</p>
 								</div>
+
+								<MetricInfoButton
+									metricId={metric.id}
+									label={t.parameters.metricLabels[metric.id]}
+									description={t.parameters.metricDescriptions[metric.id]}
+									ariaLabel={formatMetricInfoAriaLabel(metric.id, uiLanguage)}
+								/>
 							</article>
 						);
 					})}

@@ -241,7 +241,7 @@ describe("analyzePassiveVoice", () => {
 	it("avoids English possessive 's, active perfect 's, and LED acronym false positives while matching 'was left'", () => {
 		for (const activeEn of [
 			"Today's updated pricing gives you full control.",
-			"Google's advanced search powers the app.",
+			"Acme's advanced search powers the app.",
 			"The company's automated workflow saves hours.",
 			"She's built it from scratch.",
 			"He's written three books and sent emails.",

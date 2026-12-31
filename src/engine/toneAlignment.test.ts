@@ -303,14 +303,37 @@ describe("evaluateToneAlignment", () => {
 		expect(spammyCasual.verdict).not.toBe("Matches");
 		expect(spammyCasual.driver.kind).toBe("spam-guard");
 
-		// Turkish raw NLI has a higher Technical baseline (~0.45) and lower Casual baseline (~0.085);
-		// per-language priors recover Casual on a Turkish personal note.
+		// Turkish WASM raw NLI has a higher Sales/Technical baseline (~0.285) and lower Casual baseline (~0.195);
+		// per-language WASM priors recover Casual on a Turkish personal note.
 		const trCasualVoice = calibrateToneVoice(
-			{ Casual: 0.17, Corporate: 0.21, Sales: 0.22, Technical: 0.4 },
+			{ Casual: 0.25, Corporate: 0.21, Sales: 0.28, Technical: 0.26 },
 			"Dün akşam yağmurda eve yürürken sıcak çay demledim.",
 			"tr",
 		);
 		expect(trCasualVoice.dominantProfile).toBe("Casual");
+
+		// Turkish hardware/horology copy with realistic WASM raw scores must detect Technical (not invert to Casual)
+		const watchSpecText =
+			"Yeni 262 kHz frekanslı yüksek hassasiyetli quartz mekanizması, akıcı saniye hareketiyle bu serinin en belirgin teknik özelliklerinden biridir.";
+		const trWatchVoice = calibrateToneVoice(
+			{ Casual: 0.2278, Corporate: 0.2307, Sales: 0.2334, Technical: 0.3082 },
+			watchSpecText,
+			"tr",
+		);
+		expect(trWatchVoice.dominantProfile).toBe("Technical");
+		const trWatchAlignment = evaluateToneAlignment("Technical", trWatchVoice, {
+			egoRatio: "No pronouns",
+			authority: "Strong",
+			passiveVoice: "Mixed",
+			sensoryConcrete: "Concrete",
+			readability: "Dense",
+			spam: "Clean",
+			benefitVsSpec: "Spec-heavy",
+			openingHook: "Flat intro",
+			bvsClaimCount: 2,
+		});
+		expect(trWatchAlignment.dominantProfile).toBe("Technical");
+		expect(trWatchAlignment.verdict).toBe("Matches");
 
 		// Single-sentence BvS Spec-heavy dampens the Technical structural swing compared to multi-claim Spec-heavy
 		const singleClaim = evaluateToneAlignment("Casual", trCasualVoice, {

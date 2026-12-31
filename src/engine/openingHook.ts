@@ -1,4 +1,5 @@
 import { BoundedLruCache } from "./benefitVsSpec";
+import { TECHNICAL_MEASUREMENT_PATTERNS } from "./measurementUnits";
 import { analyzeSpamDeterministic } from "./spam";
 import {
 	detectLanguage,
@@ -165,8 +166,8 @@ const FLAT_TECH_SPEC_REGEX = buildUnicodeBoundaryRegex(
 		"uç\\s+noktaları",
 		"kimlik\\s+doğrulama\\p{L}*",
 		"üzerinde\\s+çalışır",
-		// Hardware / physical specs & units
-		"\\d+(?:[.,]\\d+)?\\s*(?:kg|g|mm|cm|inç|inch|hz|ghz|mhz|gb|tb|mb|mah|wh|db|kbps|w|mp|megapixel\\p{L}*|megapiksel\\p{L}*)",
+		// Hardware / physical specs & units (shared EN compound hyphens + TR suffixes)
+		...TECHNICAL_MEASUREMENT_PATTERNS,
 		"oled",
 		"amoled",
 		"lcd",

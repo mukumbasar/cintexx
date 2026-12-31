@@ -1,3 +1,4 @@
+import { TECHNICAL_MEASUREMENT_PATTERNS } from "./measurementUnits";
 import {
 	detectLanguage,
 	normalizeCase,
@@ -187,10 +188,18 @@ const BVS_SPEC_REGEX = buildUnicodeBoundaryRegex(
 		"bulut\\s+depolama\\p{L}*",
 		"anahtar\\s+döndürme",
 		"şifreli",
-		// Hardware / physical specs & measurement units (EN compound hyphens + TR suffixes)
-		"\\d+(?:[.,]\\d+)?[\\s-]*(?:kg|mg|mm|cm|grams?|gram\\p{L}*|inch(?:es)?|inç\\p{L}*|liters?|litres?|litre\\p{L}*|ml|hp|bhp|horsepower|beygir\\p{L}*|hz|ghz|mhz|gb|tb|mb|mah|wh|kw|kwh|kv|mv|ma|kva|watts?|watt\\p{L}*|nm|db|fps|nits?|mp|megapixels?|megapiksel\\p{L}*|baud|rpm|psi|bar|ohm|°c|°f)",
-		"\\d+(?:[.,]\\d+)?\\s*(?:g|w|v)",
-		"(?:180|360)(?:\\s*°|[\\s-]+(?:degrees?|derece\\p{L}*))",
+		// Hardware / physical specs & measurement units (shared EN compound hyphens + TR suffixes)
+		...TECHNICAL_MEASUREMENT_PATTERNS,
+		"quartz",
+		"kuvars",
+		"frequency",
+		"caliber",
+		"calibre",
+		"technical\\s+spec\\p{L}*",
+		"frekans\\p{L}*",
+		"teknik\\s+özellik\\p{L}*",
+		"kalibre\\p{L}*",
+		"sensör\\p{L}*",
 		"mppt",
 		"ip\\d{2}",
 		"modbus",

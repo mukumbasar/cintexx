@@ -219,6 +219,20 @@ const TR_FIRST_PERSON_SINGULAR_ENDING_REGEX = /^\p{L}+[ıiuü]yorum$/u;
 const TR_FIRST_PERSON_PLURAL_ENDING_REGEX = /^\p{L}+[ıiuü]yoruz$/u;
 const TR_FIRST_PERSON_PLURAL_POSSESSIVE_REGEX =
 	/^\p{L}{2,}(?:ımız(?:a|ı|da|daki|dan|la|ın)?|imiz(?:e|i|de|deki|den|le|in)?|umuz(?:a|u|da|daki|dan|la|un)?|ümüz(?:e|ü|de|deki|den|le|ün)?)$/u;
+/**
+ * Lexicalized Turkish temporal nouns ending in `-ümüz` ("günümüz" = nowadays /
+ * modern times) that are idiomatic time references rather than sender-ego pronouns.
+ */
+const TR_NON_EGO_PLURAL_POSSESSIVES: ReadonlySet<string> = new Set([
+	"günümüz",
+	"günümüze",
+	"günümüzü",
+	"günümüzde",
+	"günümüzdeki",
+	"günümüzden",
+	"günümüzle",
+	"günümüzün",
+]);
 const TR_SECOND_PERSON_ENDING_REGEX =
 	/^\p{L}{2,}(?:sınız|siniz|sunuz|sünüz|ınız(?:a|ı|da|daki|dan|la|ın)?|iniz(?:e|i|de|deki|den|le|in)?|unuz(?:a|u|da|daki|dan|la|un)?|ünüz(?:e|ü|de|deki|den|le|ün)?)$/u;
 
@@ -424,7 +438,8 @@ function classifyTurkishToken(
 
 	if (
 		TR_FIRST_PERSON_PLURAL_ENDING_REGEX.test(normalized) ||
-		TR_FIRST_PERSON_PLURAL_POSSESSIVE_REGEX.test(normalized)
+		(!TR_NON_EGO_PLURAL_POSSESSIVES.has(normalized) &&
+			TR_FIRST_PERSON_PLURAL_POSSESSIVE_REGEX.test(normalized))
 	) {
 		return {
 			role: "sender",

@@ -56,7 +56,7 @@ const EN_DIGIT_START_REGEX = /^\d/;
 
 /**
  * Explicit allowlist of English `'s` contractions that can represent `is` / `has`,
- * preventing possessive nouns (e.g., `Today's updated`, `Google's advanced`,
+ * preventing possessive nouns (e.g., `Today's updated`, `Acme's advanced`,
  * `company's automated`) from falsely triggering passive voice.
  */
 const EN_AMBIGUOUS_S_CONTRACTIONS: ReadonlySet<string> = new Set([

@@ -1,4 +1,11 @@
 import {
+	COMPOUND_UNIT_SEPARATOR,
+	NUMERIC_VALUE_PATTERN,
+	SPACE_UNIT_SEPARATOR,
+	TECHNICAL_MULTI_LETTER_UNITS,
+	TECHNICAL_SINGLE_LETTER_UNITS,
+} from "./measurementUnits";
+import {
 	detectLanguage,
 	normalizeCase,
 	type SupportedLanguage,
@@ -70,7 +77,7 @@ const ANCHOR_SUBTYPE_PRIORITY: ReadonlyMap<ConcreteAnchorSubtype, number> =
  * Locale-aware number core supporting English (`1,500.50`, `2.5`) and Turkish
  * (`1.500`, `1.500,50`, `2,5`) formats. Linear-time with no nested quantifiers.
  */
-const NUM_CORE = String.raw`(?:\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)`;
+const NUM_CORE = NUMERIC_VALUE_PATTERN;
 const NUM_RANGE = String.raw`${NUM_CORE}(?:[ \t]*[-–][ \t]*${NUM_CORE})?`;
 
 /**
@@ -117,13 +124,14 @@ const POSTFIX_CURRENCY_WORD_REGEX = new RegExp(
  * like `5 günde`, `2 saatte`, `3 ayda`, `10 yılda`, `30 dk'da`, `2,5 saat`).
  * Short units (`s`, `h`, `min`, `hr`, `dk`, `sn`, `ay`) enforce strict Unicode word boundaries.
  */
-const EN_TIMEFRAME_UNITS =
-	"ms|secs?|seconds?|s|mins?|minutes?|hrs?|hours?|h|days?|wks?|weeks?|mos?|months?|yrs?|years?";
+const EN_MULTI_TIMEFRAME_UNITS =
+	"ms|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|wks?|weeks?|mos?|months?|yrs?|years?";
+const EN_SINGLE_TIMEFRAME_UNITS = "s|h";
 const TR_TIMEFRAME_UNITS =
 	"sn|saniye(?:de|lik|den|ye|ler)?|dk|dakika(?:da|lık|dan|ya|lar)?|saat(?:te|lik|ten|e|ler)?|gün(?:de|lük|den|e|ler)?|hafta(?:da|lık|dan|ya|lar)?|ay(?:da|lık|dan|a|lar)?|yıl(?:da|lık|dan|a|lar)?|sene(?:de|lik|den|ye|ler)?";
 
 const NUMBER_TIMEFRAME_REGEX = new RegExp(
-	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}[ \t]*(?:${EN_TIMEFRAME_UNITS}|${TR_TIMEFRAME_UNITS})(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
+	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}(?:${COMPOUND_UNIT_SEPARATOR}(?:${EN_MULTI_TIMEFRAME_UNITS}|${TR_TIMEFRAME_UNITS})|${SPACE_UNIT_SEPARATOR}(?:${EN_SINGLE_TIMEFRAME_UNITS}))(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
 	"giu",
 );
 
@@ -140,14 +148,17 @@ const TR_QUANTIFIER_TIMEFRAME_REGEX = new RegExp(
 );
 
 /**
- * Number-paired metrics & units (`250 ms`, `50 m`, `10 km`, `500 GB`, `3.5x`, `200 WPM`, `10 kat`).
- * Strict Unicode word boundaries prevent `admin`, `three`, etc. from misfiring.
+ * Number-paired metrics & units (`250 ms`, `50 m`, `10 km`, `500 GB`, `19-inch`,
+ * `19 inçlik`, `5000 mAh`, `262 kHz`, `3.5x`, `200 WPM`, `10 kat`).
+ * Shares all technical units with `measurementUnits.ts` plus everyday concrete
+ * distance, weight, typography, and count units.
  */
-const METRIC_UNITS =
-	"kbps|mbps|gbps|bps|kb|mb|gb|tb|khz|mhz|ghz|hz|px|rem|em|mm|cm|km|m|kg|mg|gr|gram|g|lbs?|oz|ml|lt|litre|l|ft|mi|mph|wpm|rpm|fps|dpi|x|kat(?:ı|ına|lık)?|adet|kişi(?:lik)?|thousand|million|billion|bin|milyon|milyar";
+const EXTRA_CONCRETE_MULTI_UNITS =
+	"km|ft|mi|mph|lbs?|oz|rem|em|wpm|degrees?|derece\\p{L}*|kat(?:ı|ına|lık)?|adet|kişi(?:lik)?|thousand|million|billion|bin|milyon|milyar";
+const CONCRETE_SINGLE_LETTER_UNITS = `${TECHNICAL_SINGLE_LETTER_UNITS}|m|l|x`;
 
 const NUMBER_METRIC_REGEX = new RegExp(
-	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}[ \t]*(?:${METRIC_UNITS})(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
+	String.raw`(?<![\p{L}\p{N}])${NUM_RANGE}(?:${COMPOUND_UNIT_SEPARATOR}(?:${TECHNICAL_MULTI_LETTER_UNITS}|${EXTRA_CONCRETE_MULTI_UNITS})|${SPACE_UNIT_SEPARATOR}(?:${CONCRETE_SINGLE_LETTER_UNITS}))(?:['’][\p{L}]+)?(?![\p{L}\p{N}])`,
 	"giu",
 );
 
