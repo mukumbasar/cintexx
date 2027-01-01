@@ -10,25 +10,32 @@ A 100% client-side copywriting and tone diagnostics web application supporting *
 - **Deterministic Diagnostics (`src/engine/`):** Computes **Ego Ratio**, **Authority**, **Passive Voice**, **Sensory & Concrete**, and **Readability** synchronously with Unicode-aware word boundaries (`\p{L}` / `\p{N}` with `/u`) for accurate Turkish agglutination and `İ/i` casing, returning exact character offsets for inline highlights.
 - **Client-Side ML Pipeline (`src/workers/`):** Runs a single shared quantized multilingual NLI model (`onnx-community/multilingual-MiniLMv2-L6-mnli-xnli-ONNX`, `device: 'wasm'`, `dtype: 'q8'`) inside a dedicated Web Worker with monotonic `requestId` cancellation and bounded 300-entry LRU caches to evaluate **Spam**, **Benefit vs. Spec**, **Opening Hook**, and **Tone Voice**.
 - **Tone Alignment Synthesis:** Blends calibrated ML voice predictions with profile-specific weightings across all **8 Copy Metrics** against the selected **Target Tone Profile** (`Casual`, `Corporate`, `Sales`, `Technical`). Switching profiles recomputes alignment instantaneously without re-running the worker.
-- **Interactive UI:** Features Light/Dark soft-tactile themes, on-demand card-driven inline highlights with localized floating tooltips, `!` metric info popups, Target Tone-matched **Sample / Örnek** drafts, a one-click **Copy Report / Raporu Kopyala** exporter, and a `#terms`-synced **Terms of Use & Disclaimer** modal.
+- **Interactive UI:** Built with React and Tailwind CSS, featuring Light/Dark soft-tactile themes, on-demand card-driven inline highlights with localized floating tooltips, `!` metric info popups, Target Tone-matched **Sample / Örnek** drafts, a one-click **Copy Report / Raporu Kopyala** exporter, and a `#terms`-synced **Terms of Use & Disclaimer** modal.
 
 ## Disclaimer & Attribution
 
 > **Disclaimer:** This project is a portfolio tool provided "as is" for informational and editing assistance only. Scores and classifications are automated heuristic and AI estimates—not guarantees of deliverability, conversions, or outcomes. You are solely responsible for any copy you publish or send. Client-side NLI inference is powered by [`@huggingface/transformers`](https://github.com/huggingface/transformers.js) running [`onnx-community/multilingual-MiniLMv2-L6-mnli-xnli-ONNX`](https://huggingface.co/onnx-community/multilingual-MiniLMv2-L6-mnli-xnli-ONNX).
 
+# Tech Stack
+
+- **Frontend & UI:** React 19, TypeScript (strict mode), Tailwind CSS v4, Vite
+- **Editor & State:** TipTap (ProseMirror), Zustand
+- **Client-Side ML:** `@huggingface/transformers` (WebAssembly / ONNX Runtime Web)
+- **Testing & Tooling:** Vitest, React Testing Library (`jsdom`), Biome
+
 # Application Preview
 
 ### Main Workspace:
 
-![Main Workspace](images/main-v1.png)
+![Main Workspace](images/main-v2.png)
 
 ### Inline Highlights:
 
-![Inline Highlights](images/highlights-v1.png)
+![Inline Highlights](images/highlights-v2.png)
 
 ### Metrics and Tone Alignment:
 
-![Metrics and Tone Alignment](images/metrics-and-tone-v1.png)
+![Metrics and Tone Alignment](images/metrics-and-tone-v2.png)
 
 # Prerequisites
 
