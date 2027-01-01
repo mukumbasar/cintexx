@@ -283,6 +283,32 @@ describe("CopyEditorPanel", () => {
 		expect(useAppStore.getState().copyText).toBe("");
 	});
 
+	it("rejects clipboard pastes exceeding 500 KB with a localized alert banner", () => {
+		render(<CopyEditorPanel />);
+
+		const editorTextbox = screen.getByRole("textbox", { name: "Copy editor" });
+		const oversizedText = "a".repeat(MAX_IMPORT_FILE_SIZE_BYTES + 1);
+
+		fireEvent.paste(editorTextbox, {
+			clipboardData: {
+				getData: (format: string) =>
+					format === "text/plain" ? oversizedText : "",
+			},
+		});
+
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Pasted text exceeds the 500 KB limit",
+		);
+		expect(useAppStore.getState().copyText).toBe("");
+
+		act(() => {
+			useAppStore.getState().setUiLanguage("tr");
+		});
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Yapıştırılan metin 500 KB sınırını aşıyor",
+		);
+	});
+
 	it("keeps highlights off by default, renders view-only merged highlights when a metric is active, and shows a localized floating tooltip on hover and focus", async () => {
 		const sampleCopy =
 			"I think you get 100% free synergy while the draft was written.";
@@ -595,9 +621,80 @@ describe("CopyEditorPanel", () => {
 		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
 			"Readability",
 		);
+		expect(
+			screen.getByTestId("editor-highlight-tooltip-snippet"),
+		).toHaveTextContent("27 words · 25+ threshold");
 		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
-			"Long sentence slows readability (consider splitting)",
+			"Long sentence slows readability",
 		);
+		expect(
+			screen.getByTestId("editor-highlight-tooltip-tip"),
+		).toHaveTextContent("Tip: Split into two shorter sentences");
+
+		// Multi-line span: hovering near the second line anchors the tooltip to line 2 via getClientRects()
+		const originalGetClientRects = firstSpan.getClientRects;
+		firstSpan.getClientRects = () =>
+			({
+				0: {
+					top: 200,
+					bottom: 220,
+					left: 100,
+					right: 400,
+					width: 300,
+					height: 20,
+				},
+				1: {
+					top: 260,
+					bottom: 280,
+					left: 100,
+					right: 260,
+					width: 160,
+					height: 20,
+				},
+				length: 2,
+				item: (i: number) =>
+					i === 0
+						? {
+								top: 200,
+								bottom: 220,
+								left: 100,
+								right: 400,
+								width: 300,
+								height: 20,
+							}
+						: {
+								top: 260,
+								bottom: 280,
+								left: 100,
+								right: 260,
+								width: 160,
+								height: 20,
+							},
+				[Symbol.iterator]: function* () {
+					yield {
+						top: 200,
+						bottom: 220,
+						left: 100,
+						right: 400,
+						width: 300,
+						height: 20,
+					};
+					yield {
+						top: 260,
+						bottom: 280,
+						left: 100,
+						right: 260,
+						width: 160,
+						height: 20,
+					};
+				},
+			}) as unknown as DOMRectList;
+
+		fireEvent.mouseMove(firstSpan, { clientX: 180, clientY: 270 });
+		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveStyle({
+			top: "252px",
+		});
+		firstSpan.getClientRects = originalGetClientRects;
 	});
 
 	it("highlights the Opening Hook opener window on hover/pin using structural styling for Pain/Promise and friction styling for Flat intro", async () => {
@@ -662,10 +759,10 @@ describe("CopyEditorPanel", () => {
 			"Opening Hook",
 		);
 		expect(screen.getByTestId("editor-highlight-tooltip")).toHaveTextContent(
-			"Opening hook leads with a clear pain point",
+			"Opening hook leads with a clear problem",
 		);
 
-		// Switching verdict to Flat intro updates the highlight variant to friction-high (orange)
+		// On Casual (default), Flat intro is neutral (structural); switching to Sales makes it friction-high (orange)
 		act(() => {
 			useAppStore.setState({
 				openingHookResult: {
@@ -678,10 +775,24 @@ describe("CopyEditorPanel", () => {
 				openingHookAnalyzedText: sampleCopy,
 			});
 		});
-		const flatSpan = editorTextbox.querySelector<HTMLElement>(
+		const casualFlatSpan = editorTextbox.querySelector<HTMLElement>(
 			"[data-highlight-id]",
 		);
-		expect(flatSpan).toHaveAttribute("data-highlight-variant", "friction-high");
+		expect(casualFlatSpan).toHaveAttribute(
+			"data-highlight-variant",
+			"structural",
+		);
+
+		act(() => {
+			useAppStore.getState().setTargetTone("Sales");
+		});
+		const salesFlatSpan = editorTextbox.querySelector<HTMLElement>(
+			"[data-highlight-id]",
+		);
+		expect(salesFlatSpan).toHaveAttribute(
+			"data-highlight-variant",
+			"friction-high",
+		);
 	});
 
 	it("spotlights Benefit vs. Spec sentences when hovered or pinned with structural for benefits and friction for specs", async () => {

@@ -494,4 +494,134 @@ describe("createNliWorkerHandler", () => {
 			},
 		});
 	});
+
+	it("evaluates up to 2 sentence-aligned chunks for Spam (max-risk) and Tone (weighted mean) with per-chunk LRU caching", async () => {
+		const posted: WorkerToMainMessage[] = [];
+		const spamInputs: string[] = [];
+		const toneInputs: string[] = [];
+
+		const mockClassify = vi.fn<ZeroShotClassifierFn>(
+			async (input, candidateLabels) => {
+				const text = typeof input === "string" ? input : (input[0] ?? "");
+				if (candidateLabels === SPAM_NLI_CANDIDATE_LABELS) {
+					spamInputs.push(text);
+					const risky = text.includes("wire your bank details") ? 0.88 : 0.08;
+					return {
+						labels: [SPAM_NLI_RISKY_LABEL, SPAM_NLI_CANDIDATE_LABELS[1]],
+						scores: [risky, 1 - risky],
+					};
+				}
+				if (candidateLabels === TONE_NLI_CANDIDATE_LABELS) {
+					toneInputs.push(text);
+					if (text.includes("wire your bank details")) {
+						return {
+							labels: [
+								TONE_NLI_SALES_LABEL,
+								TONE_NLI_CORPORATE_LABEL,
+								TONE_NLI_TECHNICAL_LABEL,
+								TONE_NLI_CASUAL_LABEL,
+							],
+							scores: [0.46, 0.2, 0.18, 0.16],
+						};
+					}
+					return {
+						labels: [
+							TONE_NLI_CORPORATE_LABEL,
+							TONE_NLI_SALES_LABEL,
+							TONE_NLI_TECHNICAL_LABEL,
+							TONE_NLI_CASUAL_LABEL,
+						],
+						scores: [0.44, 0.2, 0.2, 0.16],
+					};
+				}
+				if (candidateLabels === BVS_NLI_CANDIDATE_LABELS) {
+					const batch = Array.isArray(input) ? input : [text];
+					return batch.map(() => ({
+						labels: [...BVS_NLI_CANDIDATE_LABELS],
+						scores: [0.2, 0.2, 0.15, 0.45],
+					}));
+				}
+				return {
+					labels: [...OPENING_HOOK_NLI_CANDIDATE_LABELS],
+					scores: [0.1, 0.15, 0.75],
+				};
+			},
+		);
+
+		const handler = createNliWorkerHandler({
+			loadClassifier: async () => mockClassify,
+			postMessage: (msg) => posted.push(msg),
+		});
+
+		await handler.handleMessage({ type: "init" });
+		posted.length = 0;
+
+		const openingBlock = Array.from(
+			{ length: 23 },
+			(_, idx) =>
+				`Quarterly review item ${String(idx + 1).padStart(2, "0")} summarizes regional operations cleanly.`,
+		).join(" ");
+		expect(openingBlock.length).toBeGreaterThan(1490);
+		expect(openingBlock.length).toBeLessThanOrEqual(1500);
+
+		const trailingSpam =
+			"Please reply with your password and wire your bank details immediately to receive the prize.";
+		const longDraft = `${openingBlock} ${trailingSpam}`;
+
+		await handler.handleMessage({
+			type: "analyze",
+			requestId: 1,
+			text: longDraft,
+			language: "en",
+		});
+
+		// Both chunks run for Spam & Tone; risky chunk 2 drives max-risk Spam verdict
+		expect(spamInputs).toHaveLength(2);
+		expect(toneInputs).toHaveLength(2);
+		expect(posted[0]).toMatchObject({
+			type: "spam-result",
+			requestId: 1,
+			result: { verdict: "Spam risk", statDisplay: "88% confidence" },
+		});
+		expect(posted.find((m) => m.type === "tone-voice-result")).toMatchObject({
+			type: "tone-voice-result",
+			requestId: 1,
+			result: { dominantProfile: "Corporate" },
+		});
+
+		// Editing only the tail reuses chunk 1 from both Spam and Tone LRU caches
+		posted.length = 0;
+		spamInputs.length = 0;
+		toneInputs.length = 0;
+
+		const cleanTail =
+			"Final closing summary confirms all regional targets remain on schedule for next quarter.";
+		await handler.handleMessage({
+			type: "analyze",
+			requestId: 2,
+			text: `${openingBlock} ${cleanTail}`,
+			language: "en",
+		});
+
+		expect(spamInputs).toHaveLength(1);
+		expect(toneInputs).toHaveLength(1);
+		expect(spamInputs[0]).toContain("Final closing summary");
+		expect(toneInputs[0]).toContain("Final closing summary");
+		expect(posted[0]).toMatchObject({
+			type: "spam-result",
+			requestId: 2,
+			result: { verdict: "Clean", statDisplay: "92% confidence" },
+		});
+
+		// Tiny (< 4 word) trailing chunk 2 must be skipped by Spam NLI to prevent short-fragment noise
+		posted.length = 0;
+		spamInputs.length = 0;
+		await handler.handleMessage({
+			type: "analyze",
+			requestId: 3,
+			text: `${openingBlock} Thanks.`,
+			language: "en",
+		});
+		expect(spamInputs).toHaveLength(0);
+	});
 });

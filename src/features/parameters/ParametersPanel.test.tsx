@@ -640,7 +640,7 @@ describe("ParametersPanel (Opening Hook)", () => {
 				isAnalyzingOpeningHook: false,
 			});
 		});
-		expect(card).toHaveTextContent("Pain");
+		expect(card).toHaveTextContent("Problem");
 		expect(card).toHaveTextContent("68% · first 2 of 2 sentences");
 
 		act(() => {
@@ -911,7 +911,134 @@ describe("ParametersPanel (Copy Report Pill)", () => {
 		expect(spamTrigger).toHaveAccessibleName("Spam hakkında bilgi");
 		await user.hover(spamTrigger);
 		expect(screen.getByTestId("metric-info-tooltip-spam")).toHaveTextContent(
-			/güven riskini ölçer/i,
+			/güven riskini ölçer.*3\.000 karakter/i,
 		);
+		await user.unhover(spamTrigger);
+
+		// Verify Benefit vs. Spec and Tone Alignment tooltips surface their input caps
+		const bvsTrigger = screen.getByTestId(
+			"metric-info-trigger-benefit-vs-spec",
+		);
+		await user.hover(bvsTrigger);
+		expect(
+			screen.getByTestId("metric-info-tooltip-benefit-vs-spec"),
+		).toHaveTextContent(/ilk 20 geçerli cümle.*400 karakter/i);
+		await user.unhover(bvsTrigger);
+
+		const toneTrigger = screen.getByTestId(
+			"metric-info-trigger-tone-alignment",
+		);
+		expect(toneTrigger).toHaveAccessibleName("Ton Uyumu hakkında bilgi");
+		await user.hover(toneTrigger);
+		expect(
+			screen.getByTestId("metric-info-tooltip-tone-alignment"),
+		).toHaveTextContent(/ilk 3\.000 karakter.*58\/100/i);
+		await user.unhover(toneTrigger);
+
+		act(() => {
+			useAppStore.getState().setUiLanguage("en");
+		});
+		expect(toneTrigger).toHaveAccessibleName("About Tone Alignment");
+		await user.hover(toneTrigger);
+		expect(
+			screen.getByTestId("metric-info-tooltip-tone-alignment"),
+		).toHaveTextContent(/first 3,000 chars.*58\/100/i);
+	});
+
+	it("updates metric card attention styling synchronously when Target Tone changes", () => {
+		const sample = "Hey everyone, quick update before Friday.";
+		act(() => {
+			useAppStore.setState({
+				copyText: sample,
+				targetTone: "Casual",
+				openingHookResult: {
+					verdict: "Flat intro",
+					confidencePercent: 82,
+					openerSentenceCount: 1,
+					totalSentences: 1,
+					statDisplay: "82% · first 1 of 1 sentence",
+				},
+				openingHookAnalyzedText: sample,
+			});
+		});
+
+		render(<ParametersPanel />);
+
+		const hookCard = screen.getByTestId("metric-card-opening-hook");
+		// Flat intro is calm/neutral on Casual
+		expect(hookCard.className).not.toContain("border-accent");
+
+		// Switching to Sales highlights Flat intro with attention styling immediately
+		act(() => {
+			useAppStore.getState().setTargetTone("Sales");
+		});
+		expect(hookCard.className).toContain("border-accent");
+	});
+
+	it("renders numeric alignment score, proportional profile bars, clickable profile slots, and clickable metric driver", async () => {
+		const user = userEvent.setup();
+		const sample =
+			"Stop losing 6 hours every week. Automate your workflow in 5 minutes to double replies and grow revenue faster.";
+		const voice = calibrateToneVoice(
+			{ Casual: 0.16, Corporate: 0.18, Sales: 0.44, Technical: 0.22 },
+			sample,
+			"en",
+		);
+
+		act(() => {
+			useAppStore.setState({
+				copyText: sample,
+				targetTone: "Sales",
+				spamResult: combineSpamSignals(
+					analyzeSpamDeterministic(sample, "en"),
+					0.08,
+				),
+				spamAnalyzedText: sample,
+				benefitVsSpecResult: {
+					verdict: "Benefit-led",
+					benefitCount: 2,
+					specCount: 0,
+					evaluatedSentences: 2,
+					benefitPercent: 100,
+					statDisplay: "100% benefit",
+					matches: [],
+				},
+				benefitVsSpecAnalyzedText: sample,
+				openingHookResult: {
+					verdict: "Pain",
+					confidencePercent: 84,
+					openerSentenceCount: 2,
+					totalSentences: 2,
+					statDisplay: "84% · first 2 of 2 sentences",
+				},
+				openingHookAnalyzedText: sample,
+				toneVoiceResult: voice,
+				toneVoiceAnalyzedText: sample,
+			});
+		});
+
+		render(<ParametersPanel />);
+
+		// Numeric score pill appears beside the verdict
+		expect(screen.getByTestId("tone-alignment-score")).toHaveTextContent(
+			/^\d+\/100$/,
+		);
+
+		// Proportional fill bar reflects the profile percentage
+		const salesBar = screen.getByTestId("tone-profile-bar-sales");
+		expect(salesBar.style.width).toMatch(/^\d+%$/);
+
+		// Clicking the metric driver pins its metric in the editor spotlight
+		const driverButton = screen.getByTestId("tone-alignment-driver");
+		expect(driverButton.tagName).toBe("BUTTON");
+		await user.click(driverButton);
+		expect(useAppStore.getState().pinnedHighlightMetric).not.toBeNull();
+
+		// Clicking a bottom profile tile switches Target Tone synchronously
+		const techSlot = screen.getByTestId("tone-profile-slot-technical");
+		expect(techSlot).toHaveAttribute("aria-pressed", "false");
+		await user.click(techSlot);
+		expect(useAppStore.getState().targetTone).toBe("Technical");
+		expect(techSlot).toHaveAttribute("aria-pressed", "true");
 	});
 });

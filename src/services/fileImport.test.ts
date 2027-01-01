@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
 	MAX_IMPORT_FILE_SIZE_BYTES,
+	measureUtf8ByteLength,
 	plainTextToTipTapDoc,
 	validateImportFile,
+	validatePastedText,
 } from "./fileImport";
 
 describe("validateImportFile", () => {
@@ -76,5 +78,39 @@ describe("plainTextToTipTapDoc", () => {
 				},
 			],
 		});
+	});
+});
+
+describe("validatePastedText", () => {
+	it("measures UTF-8 byte length accurately including multi-byte Turkish characters", () => {
+		expect(measureUtf8ByteLength("")).toBe(0);
+		expect(measureUtf8ByteLength("abc")).toBe(3);
+		// Each of ğ, ş, İ is 2 bytes in UTF-8
+		expect(measureUtf8ByteLength("ğşİ")).toBe(6);
+	});
+
+	it("accepts pasted text within the 500 KB limit and rejects oversized single or combined pastes", () => {
+		expect(validatePastedText("Hello world")).toEqual({ ok: true });
+		expect(validatePastedText("a".repeat(MAX_IMPORT_FILE_SIZE_BYTES))).toEqual({
+			ok: true,
+		});
+
+		const singleOversized = validatePastedText(
+			"a".repeat(MAX_IMPORT_FILE_SIZE_BYTES + 1),
+		);
+		expect(singleOversized.ok).toBe(false);
+		if (!singleOversized.ok) {
+			expect(singleOversized.code).toBe("paste-too-large");
+			expect(singleOversized.error).toContain("500 KB");
+		}
+
+		const combinedOversized = validatePastedText(
+			"a".repeat(1024),
+			MAX_IMPORT_FILE_SIZE_BYTES - 512,
+		);
+		expect(combinedOversized.ok).toBe(false);
+		if (!combinedOversized.ok) {
+			expect(combinedOversized.code).toBe("paste-too-large");
+		}
 	});
 });

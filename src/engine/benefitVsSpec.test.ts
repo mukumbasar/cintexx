@@ -21,7 +21,7 @@ describe("prepareBenefitVsSpecSentences", () => {
 		).toEqual([]);
 	});
 
-	it("preserves decimals and en/tr abbreviations without fragmenting sentences, collapses whitespace, truncates at 400 chars, and caps at 10 sentences", () => {
+	it("preserves decimals and en/tr abbreviations without fragmenting sentences, collapses whitespace, truncates at 400 chars, and caps at 20 sentences", () => {
 		const decimalsAndAbbr =
 			"Save 1.500 TL and 2.5 hours daily, e.g. via automation, i.e. zero manual work. Raporları, örn. haftalık özetler vb. tek tıkla alın.";
 		const parsed = prepareBenefitVsSpecSentences(decimalsAndAbbr);
@@ -55,14 +55,15 @@ describe("prepareBenefitVsSpecSentences", () => {
 			`${BVS_CACHE_KEY_PREFIX}${truncated[0]?.text}`,
 		);
 
-		// Caps at first 10 valid sentences
-		const twelveValid = Array.from(
-			{ length: 12 },
+		// Caps at first 20 valid sentences
+		expect(BVS_MAX_SENTENCES).toBe(20);
+		const twentyFourValid = Array.from(
+			{ length: 24 },
 			(_, idx) => `Sentence number ${idx + 1} has enough words.`,
 		).join(" ");
-		const capped = prepareBenefitVsSpecSentences(twelveValid);
+		const capped = prepareBenefitVsSpecSentences(twentyFourValid);
 		expect(capped).toHaveLength(BVS_MAX_SENTENCES);
-		expect(capped[9]?.text).toBe("Sentence number 10 has enough words.");
+		expect(capped[19]?.text).toBe("Sentence number 20 has enough words.");
 	});
 });
 
@@ -383,5 +384,37 @@ describe("classifyBvsSentence (4-label WASM NLI + deterministic fusion)", () => 
 			"tr",
 		);
 		expect(watchBvs.label).toBe("spec");
+
+		// Distributed systems & infrastructure specs in EN and TR
+		const enInfra = analyzeBvsSentenceDeterministic(
+			"Write-ahead logs stream over mTLS across Kubernetes pods monitored by Prometheus, while Kafka brokers verify SHA-256 checksums.",
+			"en",
+		);
+		expect(enInfra.specHits).toBeGreaterThanOrEqual(5);
+
+		const enFailover = analyzeBvsSentenceDeterministic(
+			"Automated failover completes within 900 ms using Raft leader election over gRPC and HTTP/2.",
+			"en",
+		);
+		expect(enFailover.specHits).toBeGreaterThanOrEqual(4);
+
+		const trInfra = analyzeBvsSentenceDeterministic(
+			"Konteyner kümesi Kubernetes üzerinde otomatik ölçekleme ile çalışır ve Prometheus metrikleriyle kayıt tutar.",
+			"tr",
+		);
+		expect(trInfra.specHits).toBeGreaterThanOrEqual(4);
+
+		const trFailover = analyzeBvsSentenceDeterministic(
+			"Raft lider seçimi, otomatik yük devretme sürecini 900 ms içinde tamamlar.",
+			"tr",
+		);
+		expect(trFailover.specHits).toBeGreaterThanOrEqual(2);
+
+		// Guard: non-technical homographs ("raft", "parquet", "envoy") must not trigger spec cues
+		const homographGuard = analyzeBvsSentenceDeterministic(
+			"The diplomatic envoy walked across oak parquet floors to announce a raft of new cultural events.",
+			"en",
+		);
+		expect(homographGuard.specHits).toBe(0);
 	});
 });

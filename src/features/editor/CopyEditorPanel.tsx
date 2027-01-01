@@ -18,9 +18,13 @@ import { debounce } from "../../services/debounce";
 import { EDITOR_PERSIST_DEBOUNCE_MS } from "../../services/editorStorage";
 import {
 	type FileValidationErrorCode,
+	MAX_IMPORT_FILE_SIZE_BYTES,
+	measureUtf8ByteLength,
+	type PasteValidationErrorCode,
 	plainTextToTipTapDoc,
 	readPlainTextFile,
 	validateImportFile,
+	validatePastedText,
 } from "../../services/fileImport";
 import {
 	formatDetectedLanguageTooltip,
@@ -62,14 +66,73 @@ function findHighlightElement(target: EventTarget | null): HTMLElement | null {
 	return match instanceof HTMLElement ? match : null;
 }
 
-function readAnchorRect(element: HTMLElement): TooltipAnchorRect {
-	const rect = element.getBoundingClientRect();
+function readAnchorRect(
+	element: HTMLElement,
+	pointer?: { readonly x: number; readonly y: number },
+): TooltipAnchorRect {
+	const rawRects =
+		typeof element.getClientRects === "function"
+			? Array.from(element.getClientRects()).filter(
+					(rect) => rect.width > 0 || rect.height > 0,
+				)
+			: [];
+
+	if (rawRects.length > 1) {
+		if (pointer !== undefined) {
+			let best = rawRects[0] as DOMRect;
+			let bestScore = Number.POSITIVE_INFINITY;
+			for (const rect of rawRects) {
+				const dy =
+					pointer.y < rect.top
+						? rect.top - pointer.y
+						: pointer.y > rect.bottom
+							? pointer.y - rect.bottom
+							: 0;
+				const dx =
+					pointer.x < rect.left
+						? rect.left - pointer.x
+						: pointer.x > rect.right
+							? pointer.x - rect.right
+							: 0;
+				// Prioritize the exact line containing pointer.y, then horizontal proximity
+				const score = dy * 1000 + dx;
+				if (score < bestScore) {
+					bestScore = score;
+					best = rect;
+				}
+			}
+			return {
+				top: best.top,
+				bottom: best.bottom,
+				left: best.left,
+				width: best.width,
+			};
+		}
+		const first = rawRects[0] as DOMRect;
+		return {
+			top: first.top,
+			bottom: first.bottom,
+			left: first.left,
+			width: first.width,
+		};
+	}
+
+	const rect = rawRects[0] ?? element.getBoundingClientRect();
 	return {
 		top: rect.top,
 		bottom: rect.bottom,
 		left: rect.left,
 		width: rect.width,
 	};
+}
+
+function isSameAnchorRect(a: TooltipAnchorRect, b: TooltipAnchorRect): boolean {
+	return (
+		Math.round(a.top) === Math.round(b.top) &&
+		Math.round(a.bottom) === Math.round(b.bottom) &&
+		Math.round(a.left) === Math.round(b.left) &&
+		Math.round(a.width) === Math.round(b.width)
+	);
 }
 
 export function CopyEditorPanel() {
@@ -80,6 +143,7 @@ export function CopyEditorPanel() {
 		(state) => state.consumePendingExternalText,
 	);
 	const uiLanguage = useAppStore((state) => state.uiLanguage);
+	const targetTone = useAppStore((state) => state.targetTone);
 	const hoveredHighlightMetric = useAppStore(
 		(state) => state.hoveredHighlightMetric,
 	);
@@ -130,7 +194,7 @@ export function CopyEditorPanel() {
 	);
 	const [isDraggingFile, setIsDraggingFile] = useState(false);
 	const [dropErrorCode, setDropErrorCode] = useState<
-		FileValidationErrorCode | "read-failed" | null
+		FileValidationErrorCode | PasteValidationErrorCode | "read-failed" | null
 	>(null);
 	const [tooltipTarget, setTooltipTarget] = useState<ActiveTooltipState | null>(
 		null,
@@ -160,11 +224,18 @@ export function CopyEditorPanel() {
 
 	const debouncedSetCopyContent = useMemo(
 		() =>
-			debounce(
-				(nextText: string, nextDoc: JSONContent) =>
-					setCopyContent(nextText, nextDoc),
-				EDITOR_PERSIST_DEBOUNCE_MS,
-			),
+			debounce(() => {
+				const activeEditor = editorRef.current;
+				if (!activeEditor || activeEditor.isDestroyed) {
+					return;
+				}
+				const nextText = activeEditor.getText({ blockSeparator: "\n\n" });
+				setIsEmpty(nextText.length === 0);
+				setCopyContent(
+					nextText,
+					nextText.length > 0 ? activeEditor.getJSON() : null,
+				);
+			}, EDITOR_PERSIST_DEBOUNCE_MS),
 		[setCopyContent],
 	);
 
@@ -253,6 +324,40 @@ export function CopyEditorPanel() {
 				drop: (_view, event) => handleFileDropEvent(event),
 			},
 			handleDrop: (_view, event) => handleFileDropEvent(event),
+			handlePaste: (view, event) => {
+				const pastedText = event.clipboardData?.getData("text/plain") ?? "";
+				if (pastedText.length === 0) {
+					return false;
+				}
+				const pastedBytes = measureUtf8ByteLength(pastedText);
+				let existingUnselectedBytes = 0;
+				if (pastedBytes <= MAX_IMPORT_FILE_SIZE_BYTES) {
+					const { doc, selection } = view.state;
+					const totalBytes = measureUtf8ByteLength(
+						doc.textBetween(0, doc.content.size, "\n\n"),
+					);
+					const selectedBytes =
+						selection.from < selection.to
+							? measureUtf8ByteLength(
+									doc.textBetween(selection.from, selection.to, "\n\n"),
+								)
+							: 0;
+					existingUnselectedBytes = Math.max(0, totalBytes - selectedBytes);
+				}
+
+				const validation = validatePastedText(
+					pastedText,
+					existingUnselectedBytes,
+				);
+				if (!validation.ok) {
+					event.preventDefault();
+					setDropErrorCode(validation.code);
+					return true;
+				}
+
+				setDropErrorCode(null);
+				return false;
+			},
 		},
 		onCreate: ({ editor: createdEditor }) => {
 			const plainText = createdEditor.getText({ blockSeparator: "\n\n" });
@@ -266,14 +371,13 @@ export function CopyEditorPanel() {
 			}
 		},
 		onUpdate: ({ editor: activeEditor, transaction }) => {
-			const plainText = activeEditor.getText({ blockSeparator: "\n\n" });
-			setIsEmpty(plainText.length === 0);
+			setIsEmpty(activeEditor.state.doc.content.size <= 2);
 			setDropErrorCode(null);
 			if (!isRunningUndoRef.current && !isHistoryTransaction(transaction)) {
 				undoUsedSinceEditRef.current = 0;
 			}
 			syncUndoSteps(activeEditor);
-			debouncedSetCopyContent(plainText, activeEditor.getJSON());
+			debouncedSetCopyContent();
 		},
 		onSelectionUpdate: ({ editor: activeEditor }) => {
 			if (!keyboardNavActiveRef.current) {
@@ -364,6 +468,7 @@ export function CopyEditorPanel() {
 			undefined,
 			freshOpeningHookVerdict,
 			activeBenefitVsSpecMatches,
+			targetTone,
 		);
 		highlightSegmentsRef.current = nextSegments;
 		dispatchDiagnosticHighlights(
@@ -385,6 +490,7 @@ export function CopyEditorPanel() {
 		freshOpeningHookVerdict,
 		benefitVsSpecResult,
 		benefitVsSpecAnalyzedText,
+		targetTone,
 	]);
 
 	// Update spotlight styling immediately on card hover/click without re-running analysis.
@@ -423,9 +529,50 @@ export function CopyEditorPanel() {
 			if (segmentId === null) {
 				return;
 			}
-			setTooltipTarget({
-				segmentId,
-				anchorRect: readAnchorRect(highlightEl),
+			const nextAnchor = readAnchorRect(highlightEl, {
+				x: event.clientX,
+				y: event.clientY,
+			});
+			setTooltipTarget((current) => {
+				if (
+					current !== null &&
+					current.segmentId === segmentId &&
+					isSameAnchorRect(current.anchorRect, nextAnchor)
+				) {
+					return current;
+				}
+				return {
+					segmentId,
+					anchorRect: nextAnchor,
+				};
+			});
+		};
+
+		const handleMouseMove = (event: MouseEvent) => {
+			const highlightEl = findHighlightElement(event.target);
+			if (highlightEl === null) {
+				return;
+			}
+			const segmentId = highlightEl.getAttribute("data-highlight-id");
+			if (segmentId === null) {
+				return;
+			}
+			const nextAnchor = readAnchorRect(highlightEl, {
+				x: event.clientX,
+				y: event.clientY,
+			});
+			setTooltipTarget((current) => {
+				if (
+					current === null ||
+					current.segmentId !== segmentId ||
+					isSameAnchorRect(current.anchorRect, nextAnchor)
+				) {
+					return current;
+				}
+				return {
+					segmentId,
+					anchorRect: nextAnchor,
+				};
 			});
 		};
 
@@ -485,6 +632,7 @@ export function CopyEditorPanel() {
 		};
 
 		dom.addEventListener("mouseover", handleMouseOver);
+		dom.addEventListener("mousemove", handleMouseMove);
 		dom.addEventListener("mouseout", handleMouseOut);
 		dom.addEventListener("focus", handleFocusCapture, true);
 		dom.addEventListener("blur", handleBlurCapture, true);
@@ -492,6 +640,7 @@ export function CopyEditorPanel() {
 
 		return () => {
 			dom.removeEventListener("mouseover", handleMouseOver);
+			dom.removeEventListener("mousemove", handleMouseMove);
 			dom.removeEventListener("mouseout", handleMouseOut);
 			dom.removeEventListener("focus", handleFocusCapture, true);
 			dom.removeEventListener("blur", handleBlurCapture, true);

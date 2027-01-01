@@ -4,10 +4,47 @@ export const MAX_IMPORT_FILE_SIZE_BYTES = 500 * 1024;
 export const ALLOWED_IMPORT_EXTENSIONS = [".txt", ".md"] as const;
 
 export type FileValidationErrorCode = "unsupported-type" | "file-too-large";
+export type PasteValidationErrorCode = "paste-too-large";
 
 export type FileValidationResult =
 	| { ok: true }
 	| { ok: false; code: FileValidationErrorCode; error: string };
+
+export type PasteValidationResult =
+	| { ok: true }
+	| { ok: false; code: PasteValidationErrorCode; error: string };
+
+export function measureUtf8ByteLength(text: string): number {
+	if (text.length === 0) {
+		return 0;
+	}
+	if (typeof TextEncoder !== "undefined") {
+		return new TextEncoder().encode(text).byteLength;
+	}
+	return text.length * 2;
+}
+
+export function validatePastedText(
+	pastedText: string,
+	existingUnselectedBytes = 0,
+): PasteValidationResult {
+	const pastedBytes = measureUtf8ByteLength(pastedText);
+	const safeExistingBytes = Math.max(0, existingUnselectedBytes);
+
+	if (
+		pastedBytes > MAX_IMPORT_FILE_SIZE_BYTES ||
+		pastedBytes + safeExistingBytes > MAX_IMPORT_FILE_SIZE_BYTES
+	) {
+		return {
+			ok: false,
+			code: "paste-too-large",
+			error:
+				"Pasted text exceeds the 500 KB limit. Please paste a shorter excerpt.",
+		};
+	}
+
+	return { ok: true };
+}
 
 export function validateImportFile(
 	file: Pick<File, "name" | "size">,

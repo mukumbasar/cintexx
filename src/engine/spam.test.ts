@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+	aggregateSpamChunkScores,
 	analyzeSpamDeterministic,
+	buildSpamCacheKey,
 	classifySpamSemanticVerdict,
 	combineSpamSignals,
+	prepareSpamMlChunks,
 	prepareSpamMlInput,
+	SPAM_CACHE_KEY_PREFIX,
 	SPAM_METRIC_ID,
+	SPAM_ML_CHUNK_MAX_CHARS,
 	SPAM_ML_MAX_CHARS,
+	SPAM_ML_MAX_CHUNKS,
 	SPAM_SEMANTIC_CAUTION_MIN_SCORE,
 	SPAM_SEMANTIC_RISK_MIN_SCORE,
 } from "./spam";
@@ -147,10 +153,27 @@ describe("analyzeSpamDeterministic", () => {
 });
 
 describe("prepareSpamMlInput & combineSpamSignals", () => {
-	it("caps ML input at SPAM_ML_MAX_CHARS (~1,500 chars)", () => {
+	it("caps ML input at SPAM_ML_MAX_CHARS (3,000 chars), splits into sentence-aligned chunks, and aggregates max-risk scores", () => {
+		expect(SPAM_ML_MAX_CHARS).toBe(3000);
+		expect(SPAM_ML_CHUNK_MAX_CHARS).toBe(1500);
+		expect(SPAM_ML_MAX_CHUNKS).toBe(2);
+
 		const longText = `  ${"a".repeat(SPAM_ML_MAX_CHARS + 500)}  `;
 		const capped = prepareSpamMlInput(longText);
 		expect(capped.length).toBe(SPAM_ML_MAX_CHARS);
+
+		const chunks = prepareSpamMlChunks(longText);
+		expect(chunks).toHaveLength(SPAM_ML_MAX_CHUNKS);
+		expect(chunks[0]?.length).toBe(SPAM_ML_CHUNK_MAX_CHARS);
+		expect(chunks[1]?.length).toBe(SPAM_ML_CHUNK_MAX_CHARS);
+		expect(buildSpamCacheKey("hello world")).toBe(
+			`${SPAM_CACHE_KEY_PREFIX}hello world`,
+		);
+
+		expect(aggregateSpamChunkScores([])).toBeNull();
+		expect(aggregateSpamChunkScores([Number.NaN])).toBeNull();
+		expect(aggregateSpamChunkScores([0.12, 0.84])).toBe(0.84);
+		expect(aggregateSpamChunkScores([0.2, 1.5])).toBe(1);
 	});
 
 	it("applies semantic confidence thresholds and takes the higher-risk verdict when combining deterministic + ML signals", () => {

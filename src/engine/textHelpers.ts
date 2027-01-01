@@ -619,3 +619,121 @@ export function splitSentences(text: string): SentenceSpan[] {
 
 	return sentences;
 }
+
+function sliceSegmentAtBoundary(
+	segment: string,
+	maxLen: number,
+): { readonly head: string; readonly rest: string } {
+	if (segment.length <= maxLen) {
+		return { head: segment, rest: "" };
+	}
+
+	const splitIdx = segment.lastIndexOf(" ", maxLen);
+	if (splitIdx > 0) {
+		return {
+			head: segment.slice(0, splitIdx).trimEnd(),
+			rest: segment.slice(splitIdx + 1).trimStart(),
+		};
+	}
+
+	return {
+		head: segment.slice(0, maxLen),
+		rest: segment.slice(maxLen).trimStart(),
+	};
+}
+
+/**
+ * Splits normalized text into up to `maxChunks` sentence-aligned chunks, each
+ * at most `maxChunkChars` characters long:
+ * - Short text (`<= maxChunkChars`) returns a single collapsed chunk.
+ * - Intermediate chunks break cleanly on sentence boundaries whenever possible
+ *   (falling back to whitespace or hard slicing only if a single sentence
+ *   exceeds `maxChunkChars`).
+ * - The final chunk packs whole sentences and appends whole words from the next
+ *   sentence if space remains.
+ */
+export function splitTextIntoChunks(
+	text: string,
+	maxChunkChars: number,
+	maxChunks: number,
+): string[] {
+	if (maxChunkChars <= 0 || maxChunks <= 0 || text.trim().length === 0) {
+		return [];
+	}
+
+	const collapsed = text.replace(/\s+/gu, " ").trim();
+	if (collapsed.length === 0) {
+		return [];
+	}
+
+	if (collapsed.length <= maxChunkChars) {
+		return [collapsed];
+	}
+
+	const sentences = splitSentences(text)
+		.map((span) => span.text.replace(/\s+/gu, " ").trim())
+		.filter((sentence) => sentence.length > 0);
+
+	if (sentences.length === 0) {
+		return [sliceSegmentAtBoundary(collapsed, maxChunkChars).head];
+	}
+
+	const chunks: string[] = [];
+	let current = "";
+
+	for (const rawSentence of sentences) {
+		let segment = rawSentence;
+
+		while (segment.length > 0 && chunks.length < maxChunks) {
+			if (current.length === 0) {
+				if (segment.length <= maxChunkChars) {
+					current = segment;
+					segment = "";
+				} else {
+					const { head, rest } = sliceSegmentAtBoundary(segment, maxChunkChars);
+					chunks.push(head);
+					segment = rest;
+				}
+				continue;
+			}
+
+			if (current.length + 1 + segment.length <= maxChunkChars) {
+				current = `${current} ${segment}`;
+				segment = "";
+				continue;
+			}
+
+			if (chunks.length < maxChunks - 1) {
+				chunks.push(current);
+				current = "";
+				continue;
+			}
+
+			// Final chunk: append as many whole words as fit in remaining room.
+			const remainingSpace = maxChunkChars - current.length - 1;
+			if (remainingSpace > 0) {
+				const splitIdx = segment.lastIndexOf(" ", remainingSpace);
+				if (splitIdx > 0) {
+					const piece = segment.slice(0, splitIdx).trimEnd();
+					if (piece.length > 0) {
+						current = `${current} ${piece}`;
+					}
+				}
+			}
+
+			chunks.push(current);
+			current = "";
+			segment = "";
+		}
+
+		if (chunks.length >= maxChunks) {
+			break;
+		}
+	}
+
+	if (current.length > 0 && chunks.length < maxChunks) {
+		chunks.push(current);
+	}
+
+	return chunks;
+}

@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+	aggregateToneVoiceChunkScores,
 	buildToneCacheKey,
 	calibrateToneVoice,
 	evaluateToneAlignment,
+	isMetricAttentionForTone,
+	prepareToneMlChunks,
 	prepareToneMlInput,
 	TONE_CACHE_KEY_PREFIX,
+	TONE_ML_CHUNK_MAX_CHARS,
 	TONE_ML_MAX_CHARS,
+	TONE_ML_MAX_CHUNKS,
 	TONE_PROFILES,
 	TONE_SPAM_RISK_SCORE_CAP,
 	type ToneMetricVerdicts,
 } from "./toneAlignment";
 
-describe("prepareToneMlInput & buildToneCacheKey", () => {
-	it("collapses whitespace, caps at 1500 chars, and namespaces cache keys", () => {
+describe("prepareToneMlInput, prepareToneMlChunks & buildToneCacheKey", () => {
+	it("collapses whitespace, caps at 3000 chars across up to 2 chunks, aggregates length-weighted scores, and namespaces cache keys", () => {
+		expect(TONE_ML_CHUNK_MAX_CHARS).toBe(1500);
+		expect(TONE_ML_MAX_CHUNKS).toBe(2);
+		expect(TONE_ML_MAX_CHARS).toBe(3000);
 		expect(prepareToneMlInput("   \n\t  ")).toBe("");
 		const normalized = prepareToneMlInput("Hello   team.\n\nReady   for Q3.");
 		expect(normalized).toBe("Hello team. Ready for Q3.");
@@ -20,10 +28,37 @@ describe("prepareToneMlInput & buildToneCacheKey", () => {
 			`${TONE_CACHE_KEY_PREFIX}Hello team. Ready for Q3.`,
 		);
 
-		const longText = "word ".repeat(500);
+		const longText = "word ".repeat(800);
 		expect(prepareToneMlInput(longText).length).toBeLessThanOrEqual(
 			TONE_ML_MAX_CHARS,
 		);
+		const chunks = prepareToneMlChunks(longText);
+		expect(chunks).toHaveLength(TONE_ML_MAX_CHUNKS);
+		expect(chunks[0]?.length).toBeLessThanOrEqual(TONE_ML_CHUNK_MAX_CHARS);
+		expect(chunks[1]?.length).toBeLessThanOrEqual(TONE_ML_CHUNK_MAX_CHARS);
+
+		// Length-weighted average across chunks (weight 3 vs weight 1)
+		const weighted = aggregateToneVoiceChunkScores([
+			{
+				scores: { Casual: 0.4, Corporate: 0.2, Sales: 0.2, Technical: 0.2 },
+				weight: 1500,
+			},
+			{
+				scores: { Casual: 0.0, Corporate: 0.2, Sales: 0.6, Technical: 0.2 },
+				weight: 500,
+			},
+		]);
+		expect(weighted.Casual).toBeCloseTo(0.3, 6);
+		expect(weighted.Sales).toBeCloseTo(0.3, 6);
+		expect(weighted.Corporate).toBeCloseTo(0.2, 6);
+		expect(weighted.Technical).toBeCloseTo(0.2, 6);
+
+		expect(aggregateToneVoiceChunkScores([])).toEqual({
+			Casual: 0.25,
+			Corporate: 0.25,
+			Sales: 0.25,
+			Technical: 0.25,
+		});
 	});
 });
 
@@ -361,5 +396,74 @@ describe("evaluateToneAlignment", () => {
 		expect(singleClaim.percentages.Technical).toBeLessThan(
 			multiClaim.percentages.Technical,
 		);
+	});
+
+	it("applies hybrid Target-Tone-aware attention warnings (universal hygiene + tone-relative style)", () => {
+		// Universal hygiene always warns across all 4 profiles
+		for (const tone of TONE_PROFILES) {
+			expect(isMetricAttentionForTone(tone, "spam", "Spam risk")).toBe(true);
+			expect(isMetricAttentionForTone(tone, "authority", "Weak")).toBe(true);
+			expect(
+				isMetricAttentionForTone(tone, "sensory-concrete", "Too abstract"),
+			).toBe(true);
+			// Neutral / empty states never warn
+			expect(isMetricAttentionForTone(tone, "ego-ratio", "No pronouns")).toBe(
+				false,
+			);
+			expect(
+				isMetricAttentionForTone(tone, "sensory-concrete", "Neutral"),
+			).toBe(false);
+			expect(
+				isMetricAttentionForTone(tone, "benefit-vs-spec", "No claims"),
+			).toBe(false);
+		}
+
+		// Opening Hook: Flat intro warns only on Sales
+		expect(
+			isMetricAttentionForTone("Sales", "opening-hook", "Flat intro"),
+		).toBe(true);
+		expect(
+			isMetricAttentionForTone("Casual", "opening-hook", "Flat intro"),
+		).toBe(false);
+		expect(
+			isMetricAttentionForTone("Corporate", "opening-hook", "Flat intro"),
+		).toBe(false);
+		expect(
+			isMetricAttentionForTone("Technical", "opening-hook", "Flat intro"),
+		).toBe(false);
+
+		// Benefit vs. Spec: Spec-heavy warns on Sales/Casual, Benefit-led warns on Technical
+		expect(
+			isMetricAttentionForTone("Sales", "benefit-vs-spec", "Spec-heavy"),
+		).toBe(true);
+		expect(
+			isMetricAttentionForTone("Technical", "benefit-vs-spec", "Spec-heavy"),
+		).toBe(false);
+		expect(
+			isMetricAttentionForTone("Technical", "benefit-vs-spec", "Benefit-led"),
+		).toBe(true);
+		expect(
+			isMetricAttentionForTone("Corporate", "benefit-vs-spec", "Spec-heavy"),
+		).toBe(false);
+
+		// Ego, Passive, Readability respect tone tolerances
+		expect(isMetricAttentionForTone("Sales", "ego-ratio", "We-heavy")).toBe(
+			true,
+		);
+		expect(isMetricAttentionForTone("Corporate", "ego-ratio", "We-heavy")).toBe(
+			false,
+		);
+		expect(isMetricAttentionForTone("Technical", "readability", "Dense")).toBe(
+			false,
+		);
+		expect(isMetricAttentionForTone("Casual", "readability", "Dense")).toBe(
+			true,
+		);
+		expect(
+			isMetricAttentionForTone("Technical", "passive-voice", "Passive-heavy"),
+		).toBe(false);
+		expect(
+			isMetricAttentionForTone("Sales", "passive-voice", "Passive-heavy"),
+		).toBe(true);
 	});
 });

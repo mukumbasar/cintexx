@@ -30,6 +30,7 @@ import {
 	type SpamMatch,
 } from "./spam";
 import { detectLanguage, type SupportedLanguage } from "./textHelpers";
+import type { ToneProfile } from "./toneAlignment";
 
 export type HighlightMetricId =
 	| typeof EGO_METRIC_ID
@@ -99,6 +100,7 @@ export type HighlightReasonKey =
 	| "opening-hook-pain"
 	| "opening-hook-promise"
 	| "opening-hook-flat"
+	| "opening-hook-flat-neutral"
 	| "opening-hook-pending"
 	| "benefit-vs-spec-benefit"
 	| "benefit-vs-spec-spec";
@@ -314,6 +316,7 @@ export function collectDeterministicHighlightHits(
 	languageOverride?: SupportedLanguage,
 	openingHookVerdict?: OpeningHookVerdict | null,
 	benefitVsSpecMatches?: readonly BenefitVsSpecSentenceMatch[] | null,
+	targetTone: ToneProfile = "Sales",
 ): TextHighlightRange[] {
 	if (text.trim().length === 0) {
 		return [];
@@ -425,20 +428,23 @@ export function collectDeterministicHighlightHits(
 		isValidOffsetRange(openingHook.start, openingHook.end)
 	) {
 		const isFlat = openingHookVerdict === "Flat intro";
+		const isFlatFriction = isFlat && targetTone === "Sales";
 		const reasonKey: HighlightReasonKey =
 			openingHookVerdict === "Pain"
 				? "opening-hook-pain"
 				: openingHookVerdict === "Promise"
 					? "opening-hook-promise"
-					: openingHookVerdict === "Flat intro"
-						? "opening-hook-flat"
+					: isFlat
+						? isFlatFriction
+							? "opening-hook-flat"
+							: "opening-hook-flat-neutral"
 						: "opening-hook-pending";
 		hits.push({
 			start: openingHook.start,
 			end: openingHook.end,
 			metricId: OPENING_HOOK_METRIC_ID,
 			reasonKey,
-			signalKind: isFlat ? "friction" : "structural",
+			signalKind: isFlatFriction ? "friction" : "structural",
 			confidence: "high",
 			matchedText: text.slice(openingHook.start, openingHook.end),
 		});
@@ -452,6 +458,10 @@ export function collectDeterministicHighlightHits(
 			) {
 				continue;
 			}
+			const isFrictionClaim =
+				targetTone === "Technical"
+					? match.label === "benefit"
+					: match.label === "spec";
 			hits.push({
 				start: match.start,
 				end: match.end,
@@ -460,7 +470,7 @@ export function collectDeterministicHighlightHits(
 					match.label === "benefit"
 						? "benefit-vs-spec-benefit"
 						: "benefit-vs-spec-spec",
-				signalKind: match.label === "spec" ? "friction" : "structural",
+				signalKind: isFrictionClaim ? "friction" : "structural",
 				confidence: "high",
 				matchedText: text.slice(match.start, match.end),
 			});
@@ -859,6 +869,7 @@ export function buildEditorHighlightSegments(
 	languageOverride?: SupportedLanguage,
 	openingHookVerdict?: OpeningHookVerdict | null,
 	benefitVsSpecMatches?: readonly BenefitVsSpecSentenceMatch[] | null,
+	targetTone: ToneProfile = "Sales",
 ): FlattenedHighlightSegment[] {
 	if (text.trim().length === 0 || doc.content.size <= 0) {
 		return [];
@@ -869,6 +880,7 @@ export function buildEditorHighlightSegments(
 		languageOverride,
 		openingHookVerdict,
 		benefitVsSpecMatches,
+		targetTone,
 	);
 	if (textHits.length === 0) {
 		return [];

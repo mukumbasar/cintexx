@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CopyMetricId } from "../../services/i18n";
 
+export type InfoTooltipMetricId = CopyMetricId | "tone-alignment";
+
 export interface MetricInfoButtonProps {
-	readonly metricId: CopyMetricId;
+	readonly metricId: InfoTooltipMetricId;
 	readonly label: string;
 	readonly description: string;
 	readonly ariaLabel: string;
+	readonly inline?: boolean;
 }
 
 interface AnchorRect {
@@ -24,6 +27,7 @@ export function MetricInfoButton({
 	label,
 	description,
 	ariaLabel,
+	inline = false,
 }: MetricInfoButtonProps) {
 	const [anchorRect, setAnchorRect] = useState<AnchorRect | null>(null);
 	const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -114,7 +118,9 @@ export function MetricInfoButton({
 				onMouseLeave={closeTooltip}
 				onFocus={openTooltip}
 				onBlur={closeTooltip}
-				className="absolute top-3 right-3 z-10 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-icon transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
+				className={`${
+					inline ? "relative" : "absolute top-3 right-3 z-10"
+				} inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-icon transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring`}
 			>
 				<svg
 					aria-hidden="true"

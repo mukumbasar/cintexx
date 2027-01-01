@@ -13,7 +13,7 @@
 ## Security & Privacy
 
 - **100% Client-Side Privacy:** Never transmit user copy, metrics, or telemetry over the network (network requests are strictly limited to remote model/WASM weights and static Google Fonts `Inter` stylesheets). Wrap all `localStorage` reads/writes in `try/catch`; persist editor drafts strictly as ProseMirror JSON + plain text (never raw HTML).
-- **No Raw HTML / XSS:** Never use `dangerouslySetInnerHTML`, `innerHTML`, or `eval`. Validate dropped files (`.txt`/`.md` only, ≤ 500 KB) and insert imported text strictly as plain text. Render all UI, tooltip, and diagnostic text as plain React nodes.
+- **No Raw HTML / XSS:** Never use `dangerouslySetInnerHTML`, `innerHTML`, or `eval`. Validate dropped files (`.txt`/`.md` only, ≤ 500 KB) and clipboard pastes (≤ 500 KB UTF-8 total), inserting imported text strictly as plain text. Render all UI, tooltip, and diagnostic text as plain React nodes.
 - **Safe Text Engine (`src/engine/`):** Use `Set`/`Map` (never plain object indexing) for dictionaries to avoid prototype-key collisions, and write linear-time regexes without nested quantifiers to prevent ReDoS.
 
 ## Tech Stack & Allowed Packages
@@ -36,7 +36,7 @@ Enforce strict one-way dependencies (`features` -> `store` -> `services` -> `wor
 - `src/services/`: Pure TypeScript helpers (worker client, debounce, `i18n`, storage, file import, sample copy, report formatting) — **NO React/JSX**.
 - `src/store/`: Zustand stores — **NO JSX/UI**. Target Tone changes must recompute alignment synchronously in `src/engine/` without re-running the worker.
 - `src/features/` & `src/App.tsx`: Feature-scoped React UI following `docs/ROADMAP.md` (Step 1) and semantic theme tokens in `src/index.css` (Light/Dark soft-tactile `Inter` palette).
-- **Styling & Accent Discipline:** Use Tailwind utilities directly (avoid custom CSS unless required). Reserve `#f26419` (`bg-accent` / `--palette-orange`) strictly for the brand `i` dot, metric attention warnings, and editor `friction` highlights.
+- **Styling & Accent Discipline:** Use Tailwind utilities directly (avoid custom CSS unless required). Reserve `#f26419` (`bg-accent` / `--palette-orange`) strictly for the brand `i` dot, Target-Tone-aware metric attention warnings / `Off-tone` alignment warning, and editor `friction` highlights.
 
 ## Coding, Testing & Exit Gate
 
@@ -45,4 +45,4 @@ Enforce strict one-way dependencies (`features` -> `store` -> `services` -> `wor
   - `src/engine/*.test.ts`: EN/TR inputs (including Turkish diacritics & `İ/i` casing), match offsets, thresholds, and empty/edge cases.
   - `src/workers/*.test.ts`: `postMessage` contracts, init progress/error states, stale `requestId` cancellation, and heuristic + ML fusion.
   - `src/features/*.test.tsx` & `src/App.test.tsx`: Start line 1 with `// @vitest-environment jsdom`; test rendering, interactions, and wiring.
-- **Exit Gate:** Run `npm run typecheck`, `npx vitest run`, and `npm run check` (`biome check --write .`), confirm all three pass, summarize changes concisely, and wait for user approval.
+- **Exit Gate:** Run `npm run typecheck`, `npx vitest run`, `npm run check` (`biome check --write .`), and `npm run build`, confirm all four pass, summarize changes concisely, and wait for user approval.

@@ -11,6 +11,7 @@ import {
 	detectLanguage,
 	normalizeCase,
 	type SupportedLanguage,
+	splitTextIntoChunks,
 } from "./textHelpers";
 
 export const TONE_PROFILES = [
@@ -34,7 +35,9 @@ export type ToneMetricKey =
 	| "benefit-vs-spec"
 	| "opening-hook";
 
-export const TONE_ML_MAX_CHARS = 1500;
+export const TONE_ML_CHUNK_MAX_CHARS = 1500;
+export const TONE_ML_MAX_CHUNKS = 2;
+export const TONE_ML_MAX_CHARS = TONE_ML_CHUNK_MAX_CHARS * TONE_ML_MAX_CHUNKS;
 export const TONE_LRU_CACHE_MAX_ENTRIES = 300;
 export const TONE_CACHE_KEY_PREFIX = "tone:";
 
@@ -320,6 +323,13 @@ function countRegexMatches(text: string, regex: RegExp): number {
 export const TONE_MATCHES_MIN_SCORE = 70;
 export const TONE_MIXED_MIN_SCORE = 45;
 export const TONE_SPAM_RISK_SCORE_CAP = 58;
+export const TONE_METRIC_ATTENTION_THRESHOLD = 0.5;
+
+const NEUTRAL_METRIC_VERDICTS: ReadonlySet<string> = new Set([
+	"No pronouns",
+	"Neutral",
+	"No claims",
+]);
 
 export interface ToneVoiceRawScores {
 	readonly Casual: number;
@@ -778,10 +788,19 @@ function computeStructuralVoiceLogits(
 	return { Casual, Corporate, Sales, Technical };
 }
 
+export interface ToneVoiceChunkScore {
+	readonly scores: ToneVoiceRawScores;
+	readonly weight: number;
+}
+
 export function createToneVoiceCache(
 	maxEntries: number = TONE_LRU_CACHE_MAX_ENTRIES,
-): BoundedLruCache<string, ToneVoiceResult> {
-	return new BoundedLruCache<string, ToneVoiceResult>(maxEntries);
+): BoundedLruCache<string, ToneVoiceRawScores> {
+	return new BoundedLruCache<string, ToneVoiceRawScores>(maxEntries);
+}
+
+export function prepareToneMlChunks(text: string): string[] {
+	return splitTextIntoChunks(text, TONE_ML_CHUNK_MAX_CHARS, TONE_ML_MAX_CHUNKS);
 }
 
 export function prepareToneMlInput(text: string): string {
@@ -790,6 +809,41 @@ export function prepareToneMlInput(text: string): string {
 		return collapsed;
 	}
 	return collapsed.slice(0, TONE_ML_MAX_CHARS).trimEnd();
+}
+
+export function aggregateToneVoiceChunkScores(
+	chunks: readonly ToneVoiceChunkScore[],
+): ToneVoiceRawScores {
+	if (chunks.length === 0) {
+		return { Casual: 0.25, Corporate: 0.25, Sales: 0.25, Technical: 0.25 };
+	}
+
+	let totalWeight = 0;
+	let casualSum = 0;
+	let corporateSum = 0;
+	let salesSum = 0;
+	let technicalSum = 0;
+
+	for (const chunk of chunks) {
+		const weight =
+			Number.isFinite(chunk.weight) && chunk.weight > 0 ? chunk.weight : 1;
+		totalWeight += weight;
+		casualSum += clampUnitInterval(chunk.scores.Casual) * weight;
+		corporateSum += clampUnitInterval(chunk.scores.Corporate) * weight;
+		salesSum += clampUnitInterval(chunk.scores.Sales) * weight;
+		technicalSum += clampUnitInterval(chunk.scores.Technical) * weight;
+	}
+
+	if (totalWeight <= 0) {
+		return { Casual: 0.25, Corporate: 0.25, Sales: 0.25, Technical: 0.25 };
+	}
+
+	return {
+		Casual: casualSum / totalWeight,
+		Corporate: corporateSum / totalWeight,
+		Sales: salesSum / totalWeight,
+		Technical: technicalSum / totalWeight,
+	};
 }
 
 export function buildToneCacheKey(normalizedText: string): string {
@@ -1085,4 +1139,59 @@ export function evaluateToneAlignment(
 		spamCapApplied,
 		driver,
 	};
+}
+
+/**
+ * Hybrid Target-Tone-aware metric attention rule:
+ * - Universal writing hygiene (`Spam risk`, `Authority: Weak`,
+ *   `Sensory & Concrete: Too abstract`) always warrants attention regardless of tone.
+ * - Neutral / empty states (`No pronouns`, `Neutral`, `No claims`) never warn.
+ * - Style-dependent metrics (`Ego Ratio`, `Passive Voice`, `Readability`,
+ *   `Benefit vs. Spec`, `Opening Hook`) warn only when their score for the
+ *   selected `targetTone` falls below `TONE_METRIC_ATTENTION_THRESHOLD` (`0.5`).
+ */
+export function isMetricAttentionForTone(
+	targetTone: ToneProfile,
+	metricId: ToneMetricKey,
+	verdict: string,
+): boolean {
+	if (NEUTRAL_METRIC_VERDICTS.has(verdict)) {
+		return false;
+	}
+
+	// Universal writing hygiene across every profile
+	if (metricId === "spam") {
+		return verdict === "Spam risk";
+	}
+	if (metricId === "authority") {
+		return verdict === "Weak";
+	}
+	if (metricId === "sensory-concrete") {
+		return verdict === "Too abstract";
+	}
+
+	const rubric =
+		PROFILE_RUBRICS.get(targetTone) ??
+		(PROFILE_RUBRICS.get("Casual") as ProfileRubric);
+
+	let score: number | undefined;
+	switch (metricId) {
+		case "ego-ratio":
+			score = rubric.ego[verdict as EgoVerdict];
+			break;
+		case "passive-voice":
+			score = rubric.passive[verdict as PassiveVoiceVerdict];
+			break;
+		case "readability":
+			score = rubric.readability[verdict as ReadabilityVerdict];
+			break;
+		case "benefit-vs-spec":
+			score = rubric.benefitVsSpec[verdict as BenefitVsSpecVerdict];
+			break;
+		case "opening-hook":
+			score = rubric.openingHook[verdict as OpeningHookVerdict];
+			break;
+	}
+
+	return typeof score === "number" && score < TONE_METRIC_ATTENTION_THRESHOLD;
 }

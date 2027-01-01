@@ -17,18 +17,24 @@ import {
 	scoreOpeningHook,
 } from "../engine/openingHook";
 import {
+	aggregateSpamChunkScores,
 	analyzeSpamDeterministic,
+	buildSpamCacheKey,
 	combineSpamSignals,
-	prepareSpamMlInput,
+	createSpamCache,
+	prepareSpamMlChunks,
+	SPAM_LRU_CACHE_MAX_ENTRIES,
 	SPAM_ML_MIN_WORDS,
 } from "../engine/spam";
 import { type SupportedLanguage, tokenizeWords } from "../engine/textHelpers";
 import {
+	aggregateToneVoiceChunkScores,
 	buildToneCacheKey,
 	calibrateToneVoice,
 	createToneVoiceCache,
-	prepareToneMlInput,
+	prepareToneMlChunks,
 	TONE_LRU_CACHE_MAX_ENTRIES,
+	type ToneVoiceChunkScore,
 	type ToneVoiceRawScores,
 } from "../engine/toneAlignment";
 import {
@@ -83,6 +89,7 @@ export interface NliWorkerDependencies {
 		onProgress: (event: NliProgressEvent) => void,
 	) => Promise<ZeroShotClassifierFn>;
 	readonly postMessage: (message: WorkerToMainMessage) => void;
+	readonly spamCacheMaxEntries?: number;
 	readonly bvsCacheMaxEntries?: number;
 	readonly openingHookCacheMaxEntries?: number;
 	readonly toneCacheMaxEntries?: number;
@@ -204,6 +211,9 @@ export function createNliWorkerHandler(deps: NliWorkerDependencies) {
 	let classifier: ZeroShotClassifierFn | null = null;
 	let initPromise: Promise<ZeroShotClassifierFn> | null = null;
 	let latestRequestId = 0;
+	const spamCache = createSpamCache(
+		deps.spamCacheMaxEntries ?? SPAM_LRU_CACHE_MAX_ENTRIES,
+	);
 	const sentenceCache = new BoundedLruCache<string, BvsMlScores>(
 		deps.bvsCacheMaxEntries ?? BVS_LRU_CACHE_MAX_ENTRIES,
 	);
@@ -478,42 +488,50 @@ export function createNliWorkerHandler(deps: NliWorkerDependencies) {
 		language: SupportedLanguage,
 		activeClassifier: ZeroShotClassifierFn,
 	): Promise<boolean> => {
-		const toneInput = prepareToneMlInput(text);
-		if (toneInput.length === 0) {
+		const toneChunks = prepareToneMlChunks(text);
+		if (toneChunks.length === 0) {
 			return true;
 		}
 
-		const cacheKey = buildToneCacheKey(toneInput);
-		let voiceResult = toneVoiceCache.get(cacheKey);
-		if (voiceResult === undefined) {
-			if (requestId !== latestRequestId) {
-				return false;
+		const scoredChunks: ToneVoiceChunkScore[] = [];
+		for (const chunk of toneChunks) {
+			const cacheKey = buildToneCacheKey(chunk);
+			let rawScores = toneVoiceCache.get(cacheKey);
+			if (rawScores === undefined) {
+				if (requestId !== latestRequestId) {
+					return false;
+				}
+
+				const rawToneOutput = await activeClassifier(
+					chunk,
+					TONE_NLI_CANDIDATE_LABELS,
+					{
+						hypothesis_template: TONE_NLI_HYPOTHESIS_TEMPLATE,
+						multi_label: false,
+					},
+				);
+
+				if (requestId !== latestRequestId) {
+					return false;
+				}
+
+				rawScores = extractToneVoiceRawScores(rawToneOutput);
+				toneVoiceCache.set(cacheKey, rawScores);
 			}
 
-			const rawToneOutput = await activeClassifier(
-				toneInput,
-				TONE_NLI_CANDIDATE_LABELS,
-				{
-					hypothesis_template: TONE_NLI_HYPOTHESIS_TEMPLATE,
-					multi_label: false,
-				},
-			);
-
-			if (requestId !== latestRequestId) {
-				return false;
-			}
-
-			voiceResult = calibrateToneVoice(
-				extractToneVoiceRawScores(rawToneOutput),
-				toneInput,
-				language,
-			);
-			toneVoiceCache.set(cacheKey, voiceResult);
+			scoredChunks.push({ scores: rawScores, weight: chunk.length });
 		}
 
 		if (requestId !== latestRequestId) {
 			return false;
 		}
+
+		const aggregatedRawScores = aggregateToneVoiceChunkScores(scoredChunks);
+		const voiceResult = calibrateToneVoice(
+			aggregatedRawScores,
+			toneChunks.join(" "),
+			language,
+		);
 
 		deps.postMessage({
 			type: "tone-voice-result",
@@ -534,10 +552,10 @@ export function createNliWorkerHandler(deps: NliWorkerDependencies) {
 		latestRequestId = requestId;
 
 		const deterministic = analyzeSpamDeterministic(text, language);
-		const mlInput = prepareSpamMlInput(text);
+		const spamChunks = prepareSpamMlChunks(text);
 
 		// Skip ML inference for empty/whitespace copy
-		if (mlInput.length === 0) {
+		if (spamChunks.length === 0) {
 			const emptySpam = combineSpamSignals(deterministic, null);
 			if (requestId !== latestRequestId) {
 				return;
@@ -576,24 +594,52 @@ export function createNliWorkerHandler(deps: NliWorkerDependencies) {
 		}
 
 		try {
-			// Step 7: Semantic Spam + Heuristic Fusion (skip ML on ultra-short < 4-word fragments)
-			const spamWordCount = tokenizeWords(mlInput).length;
+			// Step 7: Semantic Spam + Heuristic Fusion (up to 2 sentence-aligned chunks with LRU cache;
+			// skip ML on ultra-short < 4-word fragments or tiny trailing chunks)
+			const totalSpamWords = tokenizeWords(spamChunks.join(" ")).length;
 			let spamScore: number | null = null;
-			if (spamWordCount >= SPAM_ML_MIN_WORDS) {
-				const rawSpamOutput = await activeClassifier(
-					mlInput,
-					SPAM_NLI_CANDIDATE_LABELS,
-					{
-						hypothesis_template: SPAM_NLI_HYPOTHESIS_TEMPLATE,
-						multi_label: false,
-					},
-				);
+			if (totalSpamWords >= SPAM_ML_MIN_WORDS) {
+				const chunkScores: number[] = [];
+				for (const chunk of spamChunks) {
+					if (
+						spamChunks.length > 1 &&
+						tokenizeWords(chunk).length < SPAM_ML_MIN_WORDS
+					) {
+						continue;
+					}
 
-				if (requestId !== latestRequestId) {
-					return;
+					const cacheKey = buildSpamCacheKey(chunk);
+					let chunkScore = spamCache.get(cacheKey);
+					if (chunkScore === undefined) {
+						if (requestId !== latestRequestId) {
+							return;
+						}
+
+						const rawSpamOutput = await activeClassifier(
+							chunk,
+							SPAM_NLI_CANDIDATE_LABELS,
+							{
+								hypothesis_template: SPAM_NLI_HYPOTHESIS_TEMPLATE,
+								multi_label: false,
+							},
+						);
+
+						if (requestId !== latestRequestId) {
+							return;
+						}
+
+						chunkScore = extractSpamScore(rawSpamOutput);
+						spamCache.set(cacheKey, chunkScore);
+					}
+
+					chunkScores.push(chunkScore);
 				}
 
-				spamScore = extractSpamScore(rawSpamOutput);
+				spamScore = aggregateSpamChunkScores(chunkScores);
+			}
+
+			if (requestId !== latestRequestId) {
+				return;
 			}
 
 			const fusedSpam = combineSpamSignals(deterministic, spamScore);

@@ -208,12 +208,32 @@ describe("collectDeterministicHighlightHits", () => {
 			text,
 			"en",
 			"Flat intro",
+			null,
+			"Sales",
 		);
 		const flatHook = flatHits.find((hit) => hit.metricId === "opening-hook");
 		expect(flatHook).toMatchObject({
 			metricId: "opening-hook",
 			reasonKey: "opening-hook-flat",
 			signalKind: "friction",
+			confidence: "high",
+			matchedText: expectedOpener,
+		});
+
+		const casualFlatHits = collectDeterministicHighlightHits(
+			text,
+			"en",
+			"Flat intro",
+			null,
+			"Casual",
+		);
+		const casualFlatHook = casualFlatHits.find(
+			(hit) => hit.metricId === "opening-hook",
+		);
+		expect(casualFlatHook).toMatchObject({
+			metricId: "opening-hook",
+			reasonKey: "opening-hook-flat-neutral",
+			signalKind: "structural",
 			confidence: "high",
 			matchedText: expectedOpener,
 		});
@@ -268,6 +288,33 @@ describe("collectDeterministicHighlightHits", () => {
 				matchedText: specSentence,
 			},
 		]);
+
+		// On Technical target tone, specs are structural (desired) and benefits flip to friction
+		const techHits = collectDeterministicHighlightHits(
+			text,
+			"tr",
+			null,
+			[
+				{
+					start: 0,
+					end: benefitSentence.length,
+					label: "benefit",
+					text: benefitSentence,
+				},
+				{
+					start: specStart,
+					end: specStart + specSentence.length,
+					label: "spec",
+					text: specSentence,
+				},
+			],
+			"Technical",
+		);
+		const techBvsHits = techHits.filter(
+			(hit) => hit.metricId === "benefit-vs-spec",
+		);
+		expect(techBvsHits[0]?.signalKind).toBe("friction");
+		expect(techBvsHits[1]?.signalKind).toBe("structural");
 	});
 });
 

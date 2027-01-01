@@ -1,7 +1,9 @@
+import { BoundedLruCache } from "./benefitVsSpec";
 import {
 	detectLanguage,
 	normalizeCase,
 	type SupportedLanguage,
+	splitTextIntoChunks,
 	tokenizeWords,
 	type WordToken,
 } from "./textHelpers";
@@ -10,8 +12,17 @@ import type { DiagnosticMatch } from "./types";
 export const SPAM_METRIC_ID = "spam";
 export const SPAM_METRIC_LABEL = "Spam";
 
-/** Maximum character length sent to the multilingual NLI worker for whole-document spam classification. */
-export const SPAM_ML_MAX_CHARS = 1500;
+/** Per-chunk character cap staying safely inside MiniLMv2's 512-token context window (EN & TR). */
+export const SPAM_ML_CHUNK_MAX_CHARS = 1500;
+
+/** Maximum number of sentence-aligned chunks evaluated for semantic spam classification. */
+export const SPAM_ML_MAX_CHUNKS = 2;
+
+/** Maximum total character length covered by semantic spam NLI (`SPAM_ML_CHUNK_MAX_CHARS * SPAM_ML_MAX_CHUNKS`). */
+export const SPAM_ML_MAX_CHARS = SPAM_ML_CHUNK_MAX_CHARS * SPAM_ML_MAX_CHUNKS;
+
+export const SPAM_LRU_CACHE_MAX_ENTRIES = 300;
+export const SPAM_CACHE_KEY_PREFIX = "spam:";
 
 /** Minimum word count required before running whole-document semantic spam NLI (prevents noisy short-greeting false positives). */
 export const SPAM_ML_MIN_WORDS = 4;
@@ -928,12 +939,46 @@ export function classifySpamSemanticVerdict(
 	return "Clean";
 }
 
+export function createSpamCache(
+	maxEntries: number = SPAM_LRU_CACHE_MAX_ENTRIES,
+): BoundedLruCache<string, number> {
+	return new BoundedLruCache<string, number>(maxEntries);
+}
+
+export function buildSpamCacheKey(normalizedChunk: string): string {
+	return `${SPAM_CACHE_KEY_PREFIX}${normalizedChunk}`;
+}
+
+export function prepareSpamMlChunks(text: string): string[] {
+	return splitTextIntoChunks(text, SPAM_ML_CHUNK_MAX_CHARS, SPAM_ML_MAX_CHUNKS);
+}
+
 export function prepareSpamMlInput(text: string): string {
 	const trimmed = text.trim();
 	if (trimmed.length <= SPAM_ML_MAX_CHARS) {
 		return trimmed;
 	}
 	return trimmed.slice(0, SPAM_ML_MAX_CHARS).trimEnd();
+}
+
+/**
+ * Aggregates semantic spam probabilities across chunks using max-risk so a
+ * late-draft phishing or scam pitch is never diluted by a clean opening.
+ */
+export function aggregateSpamChunkScores(
+	scores: readonly number[],
+): number | null {
+	let maxScore: number | null = null;
+	for (const score of scores) {
+		if (!Number.isFinite(score)) {
+			continue;
+		}
+		const clamped = Math.min(1, Math.max(0, score));
+		if (maxScore === null || clamped > maxScore) {
+			maxScore = clamped;
+		}
+	}
+	return maxScore;
 }
 
 export function formatTriggerStat(triggerCount: number): string {

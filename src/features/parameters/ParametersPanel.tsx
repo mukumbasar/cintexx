@@ -33,7 +33,10 @@ import {
 	SPAM_METRIC_ID,
 } from "../../engine/spam";
 import { detectLanguage, hasLetters } from "../../engine/textHelpers";
-import { evaluateToneAlignment } from "../../engine/toneAlignment";
+import {
+	evaluateToneAlignment,
+	isMetricAttentionForTone,
+} from "../../engine/toneAlignment";
 import {
 	copyTextToClipboard,
 	formatCopyAnalysisReport,
@@ -51,8 +54,10 @@ import {
 	formatSampleButtonTitle,
 	formatSensoryStat,
 	formatSpamStat,
+	formatToneAlignmentScore,
 	formatToneAlignmentVerdict,
 	formatToneDriver,
+	formatToneProfileButtonAriaLabel,
 	formatToneProfilePercent,
 	getUiTranslations,
 } from "../../services/i18n";
@@ -497,50 +502,75 @@ export function ParametersPanel() {
 						if (metric.id === EGO_METRIC_ID && egoRatio !== null) {
 							verdict = t.verdicts.ego[egoRatio.verdict];
 							stat = formatEgoStat(egoRatio, uiLanguage);
-							highlightAttention =
-								egoRatio.verdict === "I-heavy" ||
-								egoRatio.verdict === "We-heavy";
+							highlightAttention = isMetricAttentionForTone(
+								targetTone,
+								"ego-ratio",
+								egoRatio.verdict,
+							);
 						} else if (
 							metric.id === AUTHORITY_METRIC_ID &&
 							authority !== null
 						) {
 							verdict = t.verdicts.authority[authority.verdict];
 							stat = formatAuthorityStat(authority, uiLanguage);
-							highlightAttention = authority.verdict === "Weak";
+							highlightAttention = isMetricAttentionForTone(
+								targetTone,
+								"authority",
+								authority.verdict,
+							);
 						} else if (
 							metric.id === PASSIVE_VOICE_METRIC_ID &&
 							passiveVoice !== null
 						) {
 							verdict = t.verdicts.passive[passiveVoice.verdict];
 							stat = formatPassiveStat(passiveVoice, uiLanguage);
-							highlightAttention = passiveVoice.verdict === "Passive-heavy";
+							highlightAttention = isMetricAttentionForTone(
+								targetTone,
+								"passive-voice",
+								passiveVoice.verdict,
+							);
 						} else if (
 							metric.id === SENSORY_CONCRETE_METRIC_ID &&
 							sensoryConcrete !== null
 						) {
 							verdict = t.verdicts.sensory[sensoryConcrete.verdict];
 							stat = formatSensoryStat(sensoryConcrete, uiLanguage);
-							highlightAttention = sensoryConcrete.verdict === "Too abstract";
+							highlightAttention = isMetricAttentionForTone(
+								targetTone,
+								"sensory-concrete",
+								sensoryConcrete.verdict,
+							);
 						} else if (
 							metric.id === READABILITY_METRIC_ID &&
 							readability !== null
 						) {
 							verdict = t.verdicts.readability[readability.verdict];
 							stat = formatReadabilityStat(readability, uiLanguage);
-							highlightAttention = readability.verdict === "Dense";
+							highlightAttention = isMetricAttentionForTone(
+								targetTone,
+								"readability",
+								readability.verdict,
+							);
 						} else if (metric.id === SPAM_METRIC_ID && activeSpam !== null) {
 							verdict = t.verdicts.spam[activeSpam.verdict];
 							stat =
 								!hasFreshSpamMl && isAnalyzingSpam
 									? t.parameters.analyzing
 									: formatSpamStat(activeSpam, uiLanguage);
-							highlightAttention = activeSpam.verdict === "Spam risk";
+							highlightAttention = isMetricAttentionForTone(
+								targetTone,
+								"spam",
+								activeSpam.verdict,
+							);
 						} else if (metric.id === BENEFIT_VS_SPEC_METRIC_ID && hasCopy) {
 							if (hasFreshBvsMl && benefitVsSpecResult !== null) {
 								verdict = t.verdicts.benefitVsSpec[benefitVsSpecResult.verdict];
 								stat = formatBenefitVsSpecStat(benefitVsSpecResult, uiLanguage);
-								highlightAttention =
-									benefitVsSpecResult.verdict === "Spec-heavy";
+								highlightAttention = isMetricAttentionForTone(
+									targetTone,
+									"benefit-vs-spec",
+									benefitVsSpecResult.verdict,
+								);
 							} else {
 								verdict = "—";
 								stat = isAnalyzingBenefitVsSpec
@@ -554,7 +584,11 @@ export function ParametersPanel() {
 									openingHookResult,
 									uiLanguage,
 								);
-								highlightAttention = openingHookResult.verdict === "Flat intro";
+								highlightAttention = isMetricAttentionForTone(
+									targetTone,
+									"opening-hook",
+									openingHookResult.verdict,
+								);
 							} else {
 								verdict = "—";
 								stat = isAnalyzingOpeningHook
@@ -688,9 +722,18 @@ export function ParametersPanel() {
 				}`}
 			>
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<h2 className="text-lg font-semibold tracking-wider text-ink uppercase sm:text-xl">
-						{t.parameters.toneHeading}
-					</h2>
+					<div className="flex items-center gap-1.5">
+						<h2 className="text-lg font-semibold tracking-wider text-ink uppercase sm:text-xl">
+							{t.parameters.toneHeading}
+						</h2>
+						<MetricInfoButton
+							metricId="tone-alignment"
+							label={t.parameters.toneHeading}
+							description={t.parameters.toneDescription}
+							ariaLabel={t.parameters.toneInfoAriaLabel}
+							inline
+						/>
+					</div>
 
 					<div className="flex items-center gap-2">
 						<span
@@ -710,32 +753,92 @@ export function ParametersPanel() {
 
 				<div className="mt-3 flex flex-col gap-1">
 					{toneAlignment !== null ? (
-						<>
-							<div className="flex flex-wrap items-baseline justify-between gap-2">
-								<p
-									data-testid="tone-alignment-verdict"
-									className="text-base font-semibold tracking-tight text-ink-secondary"
-								>
-									{formatToneAlignmentVerdict(toneAlignment, uiLanguage)}
-								</p>
-								<span
-									data-testid="tone-detected-voice"
-									className="text-xs font-medium text-ink-secondary"
-								>
-									{formatDetectedToneVoice(
-										toneAlignment.dominantProfile,
-										toneAlignment.dominantPercent,
-										uiLanguage,
+						(() => {
+							const driverMetricId: HighlightMetricId | null =
+								toneAlignment.driver.kind === "spam-guard"
+									? SPAM_METRIC_ID
+									: (toneAlignment.driver.kind === "strong-match" ||
+												toneAlignment.driver.kind === "metric-gap") &&
+											isHighlightableMetricId(toneAlignment.driver.metricId)
+										? toneAlignment.driver.metricId
+										: null;
+							const isDriverPinned =
+								driverMetricId !== null &&
+								pinnedHighlightMetric === driverMetricId;
+
+							return (
+								<>
+									<div className="flex flex-wrap items-baseline justify-between gap-2">
+										<div className="flex flex-wrap items-baseline gap-2">
+											<p
+												data-testid="tone-alignment-verdict"
+												className="text-base font-semibold tracking-tight text-ink-secondary"
+											>
+												{formatToneAlignmentVerdict(toneAlignment, uiLanguage)}
+											</p>
+											<span
+												data-testid="tone-alignment-score"
+												className="rounded-full border border-tactile bg-active px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink shadow-tactile-sm"
+											>
+												{formatToneAlignmentScore(toneAlignment.alignmentScore)}
+											</span>
+										</div>
+										<span
+											data-testid="tone-detected-voice"
+											className="text-xs font-medium text-ink-secondary"
+										>
+											{formatDetectedToneVoice(
+												toneAlignment.dominantProfile,
+												toneAlignment.dominantPercent,
+												uiLanguage,
+											)}
+										</span>
+									</div>
+									{driverMetricId !== null ? (
+										<button
+											type="button"
+											data-testid="tone-alignment-driver"
+											aria-pressed={isDriverPinned}
+											title={t.highlights.driverHighlightTitle}
+											onMouseEnter={() =>
+												setHoveredHighlightMetric(driverMetricId)
+											}
+											onMouseLeave={() => setHoveredHighlightMetric(null)}
+											onFocus={() => setHoveredHighlightMetric(driverMetricId)}
+											onBlur={() => setHoveredHighlightMetric(null)}
+											onClick={() =>
+												togglePinnedHighlightMetric(driverMetricId)
+											}
+											className="group inline-flex w-fit max-w-full cursor-pointer items-center gap-1 rounded-[8px] text-left text-xs font-normal text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring"
+										>
+											<span className="underline decoration-line-strong underline-offset-2 group-hover:decoration-ink">
+												{formatToneDriver(toneAlignment.driver, uiLanguage)}
+											</span>
+											<svg
+												aria-hidden="true"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												strokeWidth="1.9"
+												strokeLinecap="round"
+												strokeLinejoin="round"
+												className="h-3 w-3 shrink-0 text-icon transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ink"
+											>
+												<path d="M7 17 17 7" />
+												<path d="M9 7h8v8" />
+											</svg>
+										</button>
+									) : (
+										<p
+											data-testid="tone-alignment-driver"
+											className="text-xs font-normal text-ink-muted"
+										>
+											{formatToneDriver(toneAlignment.driver, uiLanguage)}
+										</p>
 									)}
-								</span>
-							</div>
-							<p
-								data-testid="tone-alignment-driver"
-								className="text-xs font-normal text-ink-muted"
-							>
-								{formatToneDriver(toneAlignment.driver, uiLanguage)}
-							</p>
-						</>
+								</>
+							);
+						})()
 					) : (
 						<>
 							<p
@@ -756,21 +859,31 @@ export function ParametersPanel() {
 				<div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
 					{TARGET_TONE_PROFILES.map((profile) => {
 						const isSelected = profile === targetTone;
+						const rawPercent =
+							toneAlignment !== null ? toneAlignment.percentages[profile] : 0;
 						const profilePercent =
 							toneAlignment !== null
-								? formatToneProfilePercent(
-										toneAlignment.percentages[profile],
-										uiLanguage,
-									)
+								? formatToneProfilePercent(rawPercent, uiLanguage)
 								: "—";
+						const isDominant =
+							toneAlignment !== null &&
+							toneAlignment.dominantProfile === profile;
 						return (
-							<div
+							<button
 								key={profile}
+								type="button"
+								aria-pressed={isSelected}
+								aria-label={formatToneProfileButtonAriaLabel(
+									profile,
+									profilePercent,
+									uiLanguage,
+								)}
 								data-testid={`tone-profile-slot-${profile.toLowerCase()}`}
-								className={`flex flex-col rounded-[12px] border px-3 py-2 transition-all ${
+								onClick={() => setTargetTone(profile)}
+								className={`flex cursor-pointer flex-col rounded-[12px] border px-3 py-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-ring ${
 									isSelected
 										? "border-tactile bg-active shadow-tactile-sm"
-										: "border-line bg-tone-slot"
+										: "border-line bg-tone-slot hover:border-tactile hover:bg-active"
 								}`}
 							>
 								<span
@@ -782,10 +895,22 @@ export function ParametersPanel() {
 								>
 									{t.toneProfiles[profile]}
 								</span>
-								<span className="mt-0.5 text-xs font-normal text-ink-muted">
+								<span className="mt-0.5 text-xs font-normal tabular-nums text-ink-muted">
 									{profilePercent}
 								</span>
-							</div>
+								<span
+									aria-hidden="true"
+									className="mt-2 h-0.5 w-full overflow-hidden rounded-full bg-line"
+								>
+									<span
+										data-testid={`tone-profile-bar-${profile.toLowerCase()}`}
+										style={{ width: `${rawPercent}%` }}
+										className={`block h-full rounded-full transition-all ${
+											isSelected || isDominant ? "bg-ink" : "bg-ink-muted"
+										}`}
+									/>
+								</span>
+							</button>
 						);
 					})}
 				</div>

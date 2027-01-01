@@ -20,7 +20,7 @@ export const BENEFIT_VS_SPEC_METRIC_LABEL = "Benefit vs. Spec";
  */
 export const BVS_MIN_SENTENCE_WORDS = 4;
 export const BVS_MAX_SENTENCE_CHARS = 400;
-export const BVS_MAX_SENTENCES = 10;
+export const BVS_MAX_SENTENCES = 20;
 export const BVS_MICRO_BATCH_SIZE = 3;
 export const BVS_MIN_CONFIDENCE = 0.44;
 export const BVS_MIN_MARGIN = 0.08;
@@ -176,8 +176,35 @@ const BVS_SPEC_REGEX = buildUnicodeBoundaryRegex(
 		"encrypted",
 		"key\\s+rotation",
 		"https",
+		"http\\/[123](?:\\.\\d+)?",
 		"tls",
+		"mtls",
 		"sdk",
+		"pgbouncer",
+		"kubernetes",
+		"prometheus",
+		"opentelemetry",
+		"envoy\\s+(?:proxy|edge|kenar)",
+		"kafka",
+		"grpc",
+		"protocol\\s+buffers?",
+		"sha-?\\d+",
+		"b-tree",
+		"brin",
+		"write-ahead",
+		"read\\s+replicas?",
+		"raft\\s+(?:leader|consensus|election|lider\\p{L}*)",
+		"failover",
+		"parquet\\s+(?:batch\\p{L}*|files?|dosya\\p{L}*)",
+		"apache\\s+parquet",
+		"telemetry",
+		"telemetri",
+		"checksum",
+		"sağlama\\s+toplamı",
+		"nvme",
+		"pcie",
+		"iops",
+		"vcpu",
 		"rol\\s+tabanlı",
 		"erişim\\s+denetimi",
 		"yapılandırması",
@@ -188,6 +215,10 @@ const BVS_SPEC_REGEX = buildUnicodeBoundaryRegex(
 		"bulut\\s+depolama\\p{L}*",
 		"anahtar\\s+döndürme",
 		"şifreli",
+		"konteyner\\p{L}*",
+		"ölçekleme",
+		"yük\\s+devretme",
+		"bağlantı\\s+havuzu",
 		// Hardware / physical specs & measurement units (shared EN compound hyphens + TR suffixes)
 		...TECHNICAL_MEASUREMENT_PATTERNS,
 		"quartz",
@@ -520,7 +551,7 @@ export function buildBvsCacheKey(normalizedTruncatedText: string): string {
 }
 
 /**
- * Extracts up to `BVS_MAX_SENTENCES` (10) valid sentences with at least
+ * Extracts up to `BVS_MAX_SENTENCES` (20) valid sentences with at least
  * `BVS_MIN_SENTENCE_WORDS` (4) words, normalized whitespace, truncated at
  * `BVS_MAX_SENTENCE_CHARS` (400), and tagged with task-namespaced cache keys.
  */

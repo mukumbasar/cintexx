@@ -4,6 +4,7 @@ import {
 	hasLetters,
 	normalizeCase,
 	splitSentences,
+	splitTextIntoChunks,
 	tokenizeWords,
 } from "./textHelpers";
 
@@ -146,5 +147,57 @@ describe("splitSentences", () => {
 				(s) => s.text,
 			),
 		).toEqual(["Dr. Smith met at St. Mary's Ave. today.", "They left."]);
+	});
+});
+
+describe("splitTextIntoChunks", () => {
+	it("returns empty array for empty input or non-positive limits, and a single collapsed chunk for short text", () => {
+		expect(splitTextIntoChunks("", 1500, 2)).toEqual([]);
+		expect(splitTextIntoChunks("   \n\t ", 1500, 2)).toEqual([]);
+		expect(splitTextIntoChunks("Hello world.", 0, 2)).toEqual([]);
+		expect(splitTextIntoChunks("Hello world.", 1500, 0)).toEqual([]);
+		expect(
+			splitTextIntoChunks("Hello   world.\n\nSecond   line.", 1500, 2),
+		).toEqual(["Hello world. Second line."]);
+	});
+
+	it("splits longer EN and TR copy cleanly on sentence boundaries up to maxChunks", () => {
+		const enSentences = Array.from(
+			{ length: 40 },
+			(_, idx) =>
+				`Sentence ${idx + 1} explains how automated billing saves 4.5 hours every week.`,
+		).join(" ");
+		const enChunks = splitTextIntoChunks(enSentences, 1500, 2);
+		expect(enChunks).toHaveLength(2);
+		expect(enChunks[0]?.length).toBeLessThanOrEqual(1500);
+		expect(enChunks[1]?.length).toBeLessThanOrEqual(1500);
+		expect(enChunks[0]?.endsWith(".")).toBe(true);
+		expect(enChunks[1]?.startsWith("Sentence ")).toBe(true);
+
+		const trSentences = Array.from(
+			{ length: 35 },
+			(_, idx) =>
+				`İstanbul'da ${idx + 1}. ekip, örn. 1.500 TL tasarruf sağlayan süreçleri hızlandırdı.`,
+		).join(" ");
+		const trChunks = splitTextIntoChunks(trSentences, 1500, 2);
+		expect(trChunks).toHaveLength(2);
+		expect(trChunks[0]?.length).toBeLessThanOrEqual(1500);
+		expect(trChunks[1]?.length).toBeLessThanOrEqual(1500);
+		expect(trChunks[0]?.endsWith(".")).toBe(true);
+		expect(trChunks[1]?.startsWith("İstanbul'da ")).toBe(true);
+	});
+
+	it("falls back to word boundaries for oversized single sentences and hard-slices unbroken tokens", () => {
+		const longRunOn = "word ".repeat(800);
+		const wordChunks = splitTextIntoChunks(longRunOn, 1500, 2);
+		expect(wordChunks).toHaveLength(2);
+		expect(wordChunks[0]?.length).toBeLessThanOrEqual(1500);
+		expect(wordChunks[1]?.length).toBeLessThanOrEqual(1500);
+		expect(wordChunks[0]?.endsWith("word")).toBe(true);
+		expect(wordChunks[1]?.startsWith("word")).toBe(true);
+
+		const unbroken = "a".repeat(3500);
+		const hardChunks = splitTextIntoChunks(unbroken, 1500, 2);
+		expect(hardChunks).toEqual(["a".repeat(1500), "a".repeat(1500)]);
 	});
 });
